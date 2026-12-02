@@ -1,0 +1,149 @@
+# MAR CT MLP
+
+**Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
+
+Version: **v0.1.0** (Pre-Release)
+
+Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
+
+---
+
+## 1. Hintergrund: Warum Metallartefakte?
+
+In der CT werden Röntgenstrahlen aus vielen Winkeln durch das Objekt geschickt. Aus den gemessenen Restintensitäten berechnet die gefilterte Rückprojektion (FBP) die Schwächungskoeffizienten. Zwei physikalische Realitäten brechen dabei die mathematischen Annahmen der FBP:
+
+1. **Polychromatik & Strahlhärtung (Beam Hardening):** Die Röhre strahlt ein ganzes Energiespektrum aus. Weiche Anteile werden bevorzugt absorbiert, das Spektrum „härtet" auf dem Weg durch das Objekt. Bei Metallen (μ bis zu 30-fach höher als Weichteil) kollabiert die Messung lokal, es entstehen **dunkle Auslöschungsbänder (Photon Starvation)** zwischen benachbarten Metallkörpern sowie Aufhellungs- und Cupping-Artefakte.
+2. **Quantenrauschen:** Die Detektorzählung ist ein Poisson-Prozess. In den fast vollständig geschwächten Strahlen hinter Metall bleibt fast kein Photon, das Rauschen explodiert.
+
+MAR (Metal Artefact Reduction) ist eines der klassischen Bildrekonstruktionsprobleme. Die hier simulierte Lernstrategie: Die Metallspuren im Sinogramm werden **gelöscht**, und ein Multi-Layer-Perzeptron (MLP) lernt aus den intakten Rand- und Kontextwerten, die gelöschten Spuren physikalisch plausibel aufzufüllen.
+
+---
+
+## 2. Die Pipeline im Detail
+
+### 2.1 Vorverarbeitung
+Upload eines beliebigen Bildes → Graustufenkonvertierung (Luminanz) → Letterbox-Einpassung auf 512×512 Pixel Anzeige (interne Verarbeitungsauflösung wählbar: 128/256/512, Standard 256 für Echtzeitfähigkeit).
+
+### 2.2 Radon-Transformation (Vorwärtsprojektion)
+Für 180 Winkel (0°–180°) wird das Bild entlang paralleler Strahlen aufsummiert (eigene Implementierung, bilineares Sampling). Ergebnis: das **Sinogramm** (Detektorposition × Winkel). Dank der Linearität der Radon-Transformation kann die Metallmaske separat projiziert und rot in das Sinogramm geblendet werden.
+
+### 2.3 Polychromatisches Detektormodell
+Statt I = I₀·e^(−μ·d) mit einem einzigen μ wird über ein Spektrum integriert:
+
+- **Röhrenspektrum:** Kramers-Kontinuum (I(E) ∝ kVp − E) mit Aluminium-Vorfilterung, modelliert den Bremsstrahlungsanteil einer CT-Röhre.
+- **Schwächung Wasser:** μ_Wasser(E) = 0.0145 + 0.0868·exp(−E/22.6) keV-Fit (mm⁻¹).
+- **Schwächung Metall:** μ_Metall(E) = METAL_MU·[0.75·(70/E)³ + 0.25·(70/E)] — Photoeffekt (∝ E⁻³) und Compton (∝ E⁻¹) gemischt. Genau diese starke Energieabhängigkeit erzeugt die Strahlhärtung.
+
+Der MonoE-Schalter an der kVp-Reglung strahlt stattdessen **monoenergetisch** mit der eingestellten Energie ab — damit verschwinden Beam-Hardening-Artefakte fast vollständig, was eindrucksvoll zeigt, woher sie kommen (prinizip der spektralen CT / Dual-Energy-MAR).
+
+### 2.4 Quantenrauschen
+Poisson-artiges Rauschen mit N₀ = 200·mAs Photonen pro Strahl; mAs emergent aus den Reglern mA (50–500) und ms (100–1000). Unterhalb von 0.25 erwarteten Photonen kollabiert die Messung in die Photon-Starvation-Klemme. Das Rauschen ist pro Bild/Geometrie deterministisch (Gauss-Reservoir, Box-Muller), damit Training und Vergleich reproduzierbar bleiben.
+
+### 2.5 Scanner-Konsole & Dosis
+- **kVp:** 70–150 kVp (klinische Extrema gängiger CT-Röhren; untere Grenze 70, obere 150).
+- **mA/ms:** Röhrenstrom und Rotationszeit, ergeben mAs.
+- **CTDIvol-Abschätzung:** ≈ 12 mGy·(mAs/100)·(kVp/120)^2.5, kalibriert am BfS-Dosisreferenzwert Abdomen (12 mGy). Referenzpunkte: 70 kVp/100 mAs ≈ 3,1 mGy · 120 kVp/100 mAs ≈ 12 mGy · 150 kVp/100 mAs ≈ 21 mGy. Die Abschätzung bewusst vereinfacht (keine Filterkurven-/Körpergeometrie-Abhängigkeit).
+
+### 2.6 Gefilterte Rückprojektion (FBP)
+Eigene Radix-2-FFT, **Rampenfilter mit Hamming-Fenster** gegen Rauschen, dann Rückprojektion über alle 180 Winkel. Keine externen Bibliotheken — die komplette Rekonstruktionskette ist im Quelltext les- und lehrbar.
+
+---
+
+## 3. Das MLP zur Spurinterpolation
+
+**Architektur:** 17 Eingangs-Features → Hidden (64) → Hidden (64) → 1 Ausgang, ReLU-Aktivierung, He-Initialisierung, Adam-Optimierer, Mini-Batch 32. Das Training läuft in 40-ms-Chunks über requestAnimationFrame, damit die Seite nie einfriert.
+
+**Features (17):** Detektorposition und Winkel der gelöschten Spur, Spurbreite, Abstände zu den Spurrändern und 10 Kontextwerte aus der intakten Nachbarschaft des Sinogramms.
+
+**Lernziel:** Das Netz sieht nur das **verrauschte, metallgestörte Sinogramm** und lernt, die gelöschten Spuren mit den Werten des **sauberen Ground-Truth-Sinogramms** (ohne Metall) zu füllen. Nach dem Training wird automatisch auf die korrigierte Ansicht umgeschaltet; die Seite zeigt den RMSE in den Metallspuren vorher → nachher (typisch ~1.0 → ~0.02 nach suffizientem Training).
+
+**Warum ein MLP und kein MAR-Algorithmus?** Klassische MAR (z. B. Linear Interpolation, NMAR) füllen Spuren mit heuristischen Annahmen. Das MLP lernt die lokale Sinogramm-Statistik selbst und wird mit jedem weiteren Datensatz besser — und genau dieser Lernfortschritt ist der didaktische Kern.
+
+---
+
+## 4. Continual Learning: Das MLP weitertrainieren
+
+Der interessanteste Teil: Nach dem ersten Training kann man **neue Bilder laden, beliebig Metall einzeichnen und das MLP mit dem neuen Datensatz weitertrainieren**. Das führt zum klassischen Problem des **katastrophalen Vergessens** — die Auswahl lässt genau das experimentell erleben:
+
+| Strategie | Prinzip | Typische Beobachtung |
+|---|---|---|
+| **Naives Fortsetzen (Baseline)** | Reines Weiters Training auf dem neuen Datensatz | RMSE auf dem alten Datensatz verschlechtert sich von ~0.021 auf ~0.05 — katastrophales Vergessen |
+| **Replay (70/30)** | Jeder Batch misst 70 % neue Daten, 30 % zufällig aus einer Datenbank alter Datensätze | RMSE bleibt stabil ~0.024 |
+| **Alles gemischt** | Batch enthält Daten aller gespeicherten Datensätze gleichgewichtet | Stabil, aber Batch-Diversität hoch |
+| **Nur letzte Schicht trainieren** | Hidden-Layer eingefroren, nur Ausgangsschicht lernt | Sehr stabil, aber geringer Flexibilität bei völlig neuen Strukturen |
+| **Gentle (10 % Lernrate)** | Weiters Training mit reduzierter Lernrate | Vermindert, aber verhindert Vergessen nicht |
+| **L2-SP-Anker** | Quadratische Bestrafung der Gewichtsabweichung von einem Ankersnapshot (λ = 0.01) | Ähnlich Replay, ohne Speicherbedarf für Daten |
+
+Die Datenbank fasst bis zu 12 Datensatz-Snapshots (Wiedereinlesen desselben Motivs ersetzt den alten Snapshot), damit Replay und Mischstrategien realistisch arbeiten können.
+
+---
+
+## 5. Bedienung (Kurzfassung)
+
+1. **Bild hochladen** → erscheint graustufig, auf 512×512 eingepasst.
+2. **Scanner konfigurieren:** kVp (70–150), mA, ms, optional MonoE. Rauschen und CTDIvol passen sich live an.
+3. **Metall einzeichnen:** Mit dem Finger/der Maus auf dem Bild malen — Sinogramm (rote Spuren) und Rekonstruktion aktualisieren in Echtzeit; bei niedrigem mAs und zwei nahe Metalle sind die Auslöschungsbänder sichtbar.
+4. **MLP trainieren:** Start drücken, Fortschritt und RMSE live beobachten.
+5. **Vergleichen:** Umschalter „Metallartefakte" / „MLP-korrigiert".
+6. **Weiterlernen:** Neues Bild laden, Metall zeichnen, Trainingsstrategie wählen, Training fortsetzen, Vergessenseffekte selbst messen.
+
+Sprachumschaltung 🇩🇪/🇬🇧, Disclaimer und Impressum sind Teil der Seite.
+
+---
+
+## 6. Bewusste Vereinfachungen
+
+Diese Simulation ist ein **Lehrmittel**, kein Forschungs-/Produktions-MAR:
+
+- Parallele statt Fächerstrahlgeometrie (Fan-/Cone-Beam weggelassen).
+- Photonenzahl skaliert nur mit mAs, nicht mit kVp (real steigt die Ausbeute stark mit kVp).
+- Kein Detektor-Afterglow, kein Scatter, kein Teilvolumeneffekt; Spektrum nur Kramers + Al-Filter (keine Charakteristikstrahlung).
+- CTDIvol-Abschätzung als Potenz-Ansatz, keine Phantomgeometrie.
+- μ(E)-Funktionen sind Fits an typische Literaturwerte, keine tabellierten NIST-Daten.
+- Die „Metall"-Schwächung ist ein generisches Hoch-Z-Modell, kalibriert auf Titan/Stahl-Größenordnung.
+
+---
+
+## 7. Technologie
+
+- **100 % Vanilla:** HTML + CSS + JavaScript (ES2020), keine Build-Tools, keine Abhängigkeiten, kein Server, kein Tracking. Einfach `HTML/index.html` im Browser öffnen.
+- Eigene Implementierungen: Radon-Transformation, Radix-2-FFT, Rampenfilter-FBP, Poisson-Rauschen, polychromatische Integration, MLP mit Adam (Forward, Backward, Training-Chunks).
+- Alles rechnet lokal im Browser; hochgeladene Bilder verlassen das Gerät nicht.
+
+---
+
+## Versionierung
+
+Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: **SemVar-Variante**):
+
+| Ebene | Wer vergibt? | Regel |
+|---|---|---|
+| MAJOR | Nur der Projektinhaber (Mensch) | Sprünge nur auf Kommando, auch bei Breaking Changes |
+| MINOR | Nur der Projektinhaber (Mensch) | Sprünge nur auf Kommando (z. B. v0.3.132 auf v0.4.0) |
+| PATCH | AI-Agent / Automatisierung | Darf frei hochgezählt werden, beliebig groß (v0.2.91894123 ist gültig) |
+
+**Kernregeln:**
+
+1. Format: `vMAJOR.MINOR.PATCH`, z. B. `v0.1.0`.
+2. Neue Projekte starten bei **v0.1.0**.
+3. **Alles mit MAJOR = 0 (`v0.x.x`) gilt als Pre-Release** (Alpha/Beta-Phase), nicht als stabil.
+4. Alpha-/Beta-Phasen werden **nur textuell** dokumentiert (Changelog, Kommentar, Release-Notiz), nie als Versionssuffix (`-alpha.1` etc. entfällt).
+5. Der Phasenwechsel (alpha → beta → stabil) entscheidet der Projektinhaber.
+6. Ab **v1.0.0** gilt klassisches SemVer: Breaking Change = Major, Erweiterung = Minor, Fix = Patch (Major/Minor weiterhin nur per Kommando).
+7. Bei Unsicherheit über die nächste Version: **nachfragen, niemals raten.**
+
+**Branch-Workflow:**
+
+- Entwicklung läuft auf dem Entwicklungszweig; dort werden Versionsnummern hochgezogen.
+- Der Branch `production` erhält Releases **ausschließlich auf Kommando des Projektinhabers** (Merge/Tag mit gesetzter Versionsnummer).
+- AI-Agenten fragen nach, ob released wird, statt stillschweigend auf `production` zu mergen.
+
+---
+
+## Changelog
+
+- **v0.1.0** — Erste Version: Radon/FBP-Pipeline, polychromatisches Modell mit Strahlhärtung und Photon Starvation, Quantenrauschen emergent aus mA/ms, Scanner-Konsole (kVp 70–150, MonoE, CTDIvol-Schätzung), Metall-Zeichenwerkzeug, MLP-Spurinterpolation, 6 Continual-Learning-Strategien mit Datensatz-Datenbank, DE/EN, Disclaimer & Impressum.
+
+---
+
+*Autor: Timo Damm · Impressum und Datenschutzhinweis sind Bestandteil von `HTML/index.html`.*

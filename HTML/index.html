@@ -1,0 +1,1289 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CT-Metallartefakte &amp; MLP-Spurenkorrektur — Sinogramm, FBP und Continual Learning</title>
+<style>
+  :root { font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: 0; background: #0f172a; color: #e2e8f0; }
+  header { padding: 18px 22px 6px; position: relative; }
+  h1 { font-size: 1.15rem; margin: 0; font-weight: 600; }
+  .sub { color: #94a3b8; font-size: 0.85rem; margin-top: 4px; max-width: 1000px; }
+  .langswitch { position: absolute; top: 16px; right: 22px; display: flex; gap: 6px; }
+  .langswitch .flag { background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-size: 1.05rem; cursor: pointer; opacity: 0.55; line-height: 1.2; }
+  .langswitch .flag.active { opacity: 1; border-color: #fbbf24; background: #0f172a; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin: 0 22px 14px; }
+  button { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 8px; padding: 7px 13px; font-size: 0.85rem; cursor: pointer; }
+  button:hover { border-color: #64748b; }
+  button:disabled { color: #64748b; cursor: not-allowed; border-color: #334155; }
+  button.warn { border-color: #b45309; }
+  button.ok { border-color: #34d399; color: #34d399; }
+  button.active { border-color: #fbbf24; color: #fbbf24; background: #0f172a; }
+  label { font-size: 0.8rem; color: #94a3b8; }
+  select, input[type=number] { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 5px 7px; font-size: 0.85rem; }
+  input[type=range] { width: 120px; accent-color: #fbbf24; }
+  input[type=checkbox] { cursor: pointer; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 22px 14px; }
+  .panel { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 10px; }
+  .panel h2 { font-size: 0.8rem; margin: 0 0 8px; color: #f1f5f9; font-weight: 600; }
+  .panel canvas { display: block; width: 320px; height: 320px; border-radius: 6px; background: #000; touch-action: none; }
+  #imgCanvas { cursor: crosshair; border: 1px dashed #475569; }
+  .status { font-size: 0.78rem; color: #94a3b8; margin-top: 6px; min-height: 1em; max-width: 320px; }
+  #lossCanvas { background: #0f172a; border: 1px solid #334155; border-radius: 6px; }
+  .metric { font-size: 0.78rem; color: #94a3b8; }
+  .seg { display: flex; gap: 0; }
+  .seg button { border-radius: 0; }
+  .seg button:first-child { border-radius: 8px 0 0 8px; }
+  .seg button:last-child { border-radius: 0 8px 8px 0; }
+  .expl { font-size: 0.78rem; line-height: 1.5; color: #c6cdd6; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; max-width: 1000px; margin: 0 22px 14px; }
+  .expl b { color: #fbbf24; }
+  .hint { padding: 0 22px 18px; color: #64748b; font-size: 0.72rem; margin-top: -6px; }
+  .disclaimerbox { margin: 0 22px 14px; padding: 14px 16px; background: #0f172a; border: 1px solid #334155; border-left: 4px solid #f59e0b; border-radius: 8px; color: #94a3b8; font-size: 0.75rem; line-height: 1.5; }
+  .disclaimerbox b { color: #e2e8f0; }
+  .impressum { margin: 0 22px 22px; padding: 14px 16px; background: #1e293b; border: 1px solid #334155; border-radius: 8px; color: #94a3b8; font-size: 0.75rem; line-height: 1.6; }
+  .impressum h2 { font-size: 0.85rem; color: #f1f5f9; margin: 0 0 6px; }
+  .impressum a { color: #38bdf8; }
+  footer { padding: 8px 22px 22px; color: #64748b; font-size: 0.72rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="h1">CT-Metallartefakte &amp; MLP-Spurenkorrektur — Sinogramm, gefilterte Rückprojektion und Continual Learning</h1>
+  <div class="sub" id="sub">Radon-Transformation und FBP-Rekonstruktion live simuliert: Metall artefaktreich einzeichnen, die Spuren im Sinogramm beobachten und ein Multilayer-Perzeptron trainieren, das sie aus dem Kontext auffüllt — inklusive Weitertrainier-Strategien gegen das katastrophale Vergessen.</div>
+  <div class="langswitch">
+    <button class="flag active" id="lang-de" title="Deutsch">🇩🇪</button>
+    <button class="flag" id="lang-en" title="English">🇬🇧</button>
+  </div>
+</header>
+
+<div class="bar">
+  <input type="file" id="fileInput" accept="image/*" hidden />
+  <button id="uploadBtn">Bild hochladen</button>
+  <button id="phantomBtn">Beispiel-Phantom laden</button>
+  <label><span id="resLbl">Auflösung</span>
+    <select id="resSel"></select>
+  </label>
+  <label><span id="brushLbl">Pinsel</span> <input type="range" id="brushSlider" min="4" max="40" value="12" /> <span id="brushVal">12</span> px</label>
+  <label><span id="kvpLbl">Röhrenspannung</span>
+    <input type="range" id="kvpSlider" min="70" max="150" step="5" value="120" /> <span id="kvpVal">120</span> kVp
+    <span style="display:inline-flex;align-items:center;gap:4px;margin-left:6px;">
+      <input type="checkbox" id="monoChk" style="accent-color:#fbbf24" />
+      <span id="monoChkLbl" style="user-select:none">MonoE (120 keV)</span>
+    </span>
+  </label>
+  <label><span id="maLbl">Röhrenstrom</span> <input type="range" id="maSlider" min="50" max="500" step="10" value="200" /> <span id="maVal">200</span> mA</label>
+  <label><span id="msLbl">Belichtungszeit</span> <input type="range" id="msSlider" min="100" max="1000" step="50" value="500" /> <span id="msVal">500</span> ms</label>
+  <span class="metric" id="consoleInfo"></span>
+  <button id="clearMetalBtn" class="warn">Metall entfernen</button>
+  <label><span id="viewLbl">Ansicht</span>
+    <span class="seg">
+      <button id="viewArtefactBtn" class="active">Metallartefakte</button>
+      <button id="viewCorrBtn" disabled>MLP-korrigiert</button>
+    </span>
+  </label>
+  <button id="resetModelBtn" class="warn" disabled>MLP zurücksetzen</button>
+  <span class="metric" id="traceInfo"></span>
+</div>
+
+<div class="row">
+  <div class="panel">
+    <h2 id="p1Title">1 · Bild (hier Metall zeichnen)</h2>
+    <canvas id="imgCanvas" width="512" height="512"></canvas>
+    <div class="status" id="imgStatus">Ziehen zum Zeichnen von Metall (orange). Bilder können auch hierher gezogen werden.</div>
+  </div>
+  <div class="panel">
+    <h2 id="sinoTitle">2 · Sinogramm (rot = Metallspuren)</h2>
+    <canvas id="sinoCanvas" width="512" height="512"></canvas>
+    <div class="status" id="sinoStatus">Vertikal: Projektionswinkel 0–179°, horizontal: Detektorposition.</div>
+  </div>
+  <div class="panel">
+    <h2 id="reconTitle">3 · Rekonstruktion (FBP, mit Artefakten)</h2>
+    <canvas id="reconCanvas" width="512" height="512"></canvas>
+    <div class="status" id="reconStatus">Metall erzeugt Streifen- und Schattenartefakte.</div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="panel" id="trainPanel">
+    <div>
+      <h2 id="p4Title" style="font-size:0.8rem;color:#f1f5f9;font-weight:600;margin:0 0 8px;">4 · MLP-Training (Spuren auffüllen)</h2>
+      <label><span id="epochsLbl">Epochen</span> <input type="number" id="epochsInput" value="40" min="5" max="300" style="width:60px" /></label>
+      <label><span id="hiddenLbl">Hidden</span> <input type="number" id="hiddenInput" value="64" min="8" max="256" style="width:60px" /></label>
+      <label><span id="lrLbl">Lernrate</span> <input type="number" id="lrInput" value="0.003" min="0.0001" max="0.1" step="0.001" style="width:70px" /></label>
+      <div style="margin-top:8px;">
+        <label><span id="strategyLbl">Weitertrainier-Strategie</span>
+          <select id="strategySel" style="max-width:280px; margin-top:2px;"></select>
+        </label>
+        <div class="metric" id="bankInfo" style="margin-top:2px;"></div>
+        <div class="expl" id="strategyExpl" style="margin-top:8px;"></div>
+      </div>
+      <div style="margin-top:8px; display:flex; gap:8px;">
+        <button id="trainBtn" class="ok">MLP trainieren</button>
+        <button id="stopBtn" disabled>Stop</button>
+      </div>
+      <div class="metric" id="trainStatus" style="margin-top:8px; max-width:280px;">Metall zeichnen, dann trainieren.</div>
+    </div>
+    <div>
+      <canvas id="lossCanvas" width="300" height="90"></canvas>
+      <div class="metric" id="lossLbl">Loss-Verlauf (log-Skala), MSE gegen das saubere Sinogramm</div>
+    </div>
+  </div>
+</div>
+
+<div class="expl" id="backgroundExpl" style="max-width:1000px;"></div>
+
+<div class="hint" id="hint"></div>
+
+<div class="disclaimerbox">
+  <b id="discTitle">Disclaimer. </b>
+  <span id="disc"></span>
+</div>
+
+<div class="impressum" id="impressumBox"></div>
+
+<footer id="footer"></footer>
+
+<script>
+'use strict';
+// ============================================================
+// Sprache / Language
+// ============================================================
+let lang = 'de';
+const L = {
+  de: {
+    h1: 'CT-Metallartefakte & MLP-Spurenkorrektur — Sinogramm, gefilterte Rückprojektion und Continual Learning',
+    sub: 'Radon-Transformation und FBP-Rekonstruktion live simuliert: Metall artefaktreich einzeichnen, die Spuren im Sinogramm beobachten und ein Multilayer-Perzeptron trainieren, das sie aus dem Kontext auffüllt — inklusive Weitertrainier-Strategien gegen das katastrophale Vergessen.',
+    upload: 'Bild hochladen', phantom: 'Beispiel-Phantom laden', resLbl: 'Auflösung',
+    res: ['128 (sehr flott)', '256 (flüssig)', '512 (original, langsam)'],
+    brushLbl: 'Pinsel', kvpLbl: 'Röhrenspannung', maLbl: 'Röhrenstrom', msLbl: 'Belichtungszeit',
+    monoChk: 'MonoE ({v} keV)', clearMetal: 'Metall entfernen', viewLbl: 'Ansicht',
+    viewArtefact: 'Metallartefakte', viewCorr: 'MLP-korrigiert',
+    resetModel: 'MLP zurücksetzen',
+    p1Title: '1 · Bild (hier Metall zeichnen)',
+    imgStatus: 'Ziehen zum Zeichnen von Metall (orange). Bilder können auch hierher gezogen werden.',
+    sinoTitleA: '2 · Sinogramm (rot = Metallspuren)',
+    sinoTitleC: '2 · Sinogramm (MLP-korrigiert, rot = gefüllte Spuren)',
+    sinoStatus: 'Vertikal: Projektionswinkel 0–179°, horizontal: Detektorposition. Polychromatisches Modell: 120-kVp-Spektrum, energieabhängige Schwächung von Gewebe und Metall — Strahlhärtung erzeugt die dunklen Auslöschungsbänder zwischen benachbarten Metallstücken (und Cupping im Weichteil). Quantenrauschen (Poisson-Statistik) ergibt sich aus der eingestellten mAs-Zahl; die MonoE-Checkbox bestrahlt monoenergetisch mit der am kVp-Slider eingestellten Energie — Strahlhärtung, Cupping und Auslöschungsbänder verschwinden.',
+    reconTitleA: '3 · Rekonstruktion (FBP, mit Artefakten)',
+    reconTitleC: '3 · Rekonstruktion (FBP nach MLP-Korrektur)',
+    reconStatusA: 'Metall erzeugt Streifen- und Schattenartefakte.',
+    reconStatusNoMetal: 'Kein Metall gezeichnet – nichts zu korrigieren.',
+    reconStatusCorr: 'MLP-korrigiert · RMSE in den Spuren: {b} → {a} (normiert)',
+    traceInfoNone: 'Noch kein Metall gezeichnet.', traceInfoSome: 'Metallspuren im Sinogramm: {n} Pixel',
+    p4Title: '4 · MLP-Training (Spuren auffüllen)',
+    epochsLbl: 'Epochen', hiddenLbl: 'Hidden', lrLbl: 'Lernrate',
+    strategyLbl: 'Weitertrainier-Strategie',
+    bankInfoNone: 'Gespeicherte Trainingsdatensätze: {n}', bankInfoSome: 'Gespeicherte Trainingsdatensätze: {n} (Replay/gesamt verfügbar)',
+    trainBtnNew: 'MLP trainieren', trainBtnCont: 'Weiter trainieren', stopBtn: 'Stop',
+    trainStatusIdle: 'Metall zeichnen, dann trainieren.',
+    trainStatusNoMetal: 'Kein Metall im Bild – bitte zuerst Metall zeichnen.',
+    trainStatusNew: 'Neues MLP wird trainiert …',
+    trainStatusCont: 'Training wird fortgesetzt ({n} Spurpixel, Strategie: {s}) …',
+    trainStatusAborted: 'Training abgebrochen.',
+    trainStatusDone: 'Training fertig · finaler Loss ≈ {l}',
+    trainProgress: 'Epoche {e}/{t} · Loss ≈ {l} · {n} Spurpixel',
+    lossLbl: 'Loss-Verlauf (log-Skala), MSE gegen das saubere Sinogramm',
+    trainBtnInvalidated: 'MLP zurückgesetzt – neues Training möglich.',
+    resetBtnInvalidated: 'MLP und Datenbank zurückgesetzt – neues Training möglich.',
+    strategies: [
+      { value: 'naive', label: 'Nur aktueller Datensatz (Fine-Tuning)',
+        expl: '<b>Nur aktueller Datensatz (Fine-Tuning):</b> Das MLP sieht ausschließlich die Spurpixel des aktuellen Bildes. Am schnellsten für das neue Bild, aber das Wissen über frühere Bilder wird nicht aufgefrischt – Risiko: katastrophales Vergessen.' },
+      { value: 'replay', label: 'Replay: 70% neu + 30% alte Datensätze',
+        expl: '<b>Replay (70% neu + 30% alt):</b> Experience Replay. Jeder Batch mischt neue Beispiele mit zufälligen Beispielen aus den gespeicherten alten Datensätzen. Das alte Wissen wird immer wieder "vorgespielt" und bleibt erhalten – der Klassiker gegen Vergessen.' },
+      { value: 'all', label: 'Alle Datensätze gemischt trainieren',
+        expl: '<b>Alle Datensätze gemischt:</b> Jedes Trainingsbeispiel wird gleichberechtigt aus allen gespeicherten Datensätzen gezogen. Damit lernt das MLP eine gemeinsame Inpainting-Regel über alle Bilder hinweg statt nur die letzte Anatomie – ausgewogen, aber pro Epoche weniger Fokus auf das neue Bild.' },
+      { value: 'frozen', label: 'Nur letzte Schicht (Rest eingefroren)',
+        expl: '<b>Nur letzte Schicht (Rest eingefroren):</b> Die versteckten Schichten bleiben unverändert; nur die Ausgabeschicht passt sich an. Die gelernten Merkmale (Kontextmuster der Spuren) werden geschützt, nur die "Übersetzung" in Sinogrammwerte wird angepasst – konservativ, aber robust.' },
+      { value: 'gentle', label: 'Schonend: Lernrate auf 10%',
+        expl: '<b>Schonend (Lernrate 10%):</b> Gleiche Daten wie beim einfachen Fine-Tuning, aber deutlich kleinere Adam-Schritte. Die Gewichte wandern nur wenig aus dem bisherigen Minimum heraus – vergisst langsamer, lernt aber auch langsamer.' },
+      { value: 'l2sp', label: 'Anker an alte Gewichte (L2-SP)',
+        expl: '<b>Anker an alte Gewichte (L2-SP):</b> Jeder Gewichtsschritt wird zusätzlich mit einer Feder zurück zum alten Stand bestraft (vereinfachtes EWC). Das MLP darf für das neue Bild ausweichen, aber je weiter, desto teurer – hält einen Kompromiss zwischen alt und neu.' }
+    ],
+    background: '<b>Didaktischer Hintergrund:</b> Ein MLP, das auf Bild A die Metallspuren auffüllen gelernt hat, vergisst dieses Wissen teilweise, wenn man es nur mit Bild B weitertrainiert – das <i>katastrophale Vergessen</i>. Genau das kann man hier beobachten: Erst auf Bild A trainieren, dann Bild B laden, dort Metall zeichnen und mit einer der Strategien weitertrainieren. Über den Ansicht-Umschalter prüft man danach, wie gut die Korrektur noch auf A und B funktioniert, und im Status unter der Rekonstruktion sieht man den RMSE. Typisch: <i>Nur aktueller Datensatz</i> lernt B am schnellsten und verschlechtert A am stärksten; <i>Replay</i> und <i>alle Datensätze gemischt</i> halten beide nahezu gleich gut; <i>eingefrorene Schichten</i>, <i>kleine Lernrate</i> und <i>L2-SP</i> sind Kompromisse, die das alte Wissen schonen, aber langsamer auf Neues reagieren.',
+    hint: 'Alle Berechnungen (Radon-Transformation, FBP, MLP-Training) laufen vollständig lokal im Browser – es werden keine Daten übertragen.',
+    discTitle: 'Disclaimer. ',
+    disc: 'Diese Simulation richtet sich an interessierte Medizinphysik-Expertinnen und -experten (MPE) sowie an Fachpersonen der radiologischen Physik und dient ausschließlich der didaktischen Veranschaulichung der Entstehung von Metallartefakten in der CT-Rekonstruktion und des Prinzips neuronaler Spurenkorrektur (Metal Artifact Reduction, MAR). Sie bildet keinen konkreten CT-Scanner ab und soll keinen bestimmten Scanner simulieren – Projektionsgeometrie, Winkelanzahl, Schwächungskoeffizienten und das vereinfachte MLP-Modell sind bewusst herstellerneutral gewählte Stellvertreter. Die hier trainierte Spurenkorrektur ist eine didaktische Vereinfachung und stellt keine klinisch einsetzbare oder validierte Artefaktreduktion dar; für die Praxis gelten die jeweiligen Hersteller-Spezifikationen, die einschlägigen Normen und die strahlenschutzrechtlichen Vorgaben (StrlSchV). Hochgeladene Bilder werden ausschließlich lokal im Browser verarbeitet. Alle Angaben ohne Gewähr — eine Haftung für Schäden aus der Anwendung dieser Darstellung ist ausgeschlossen.',
+    imprTitle: 'Impressum · Angaben gemäß § 5 DDG',
+    imprOperator: 'Betreiber:', imprContact: 'Kontakt:',
+    imprResp: 'Verantwortlich für den Inhalt:', imprRespName: 'Timo Damm, Anschrift wie oben.',
+    imprNote: 'Hinweis: Diese private Seite stellt keine geschäftsmäßige dienstliche Tätigkeit des Betreibers dar; ein Arbeitgeber wird hier bewusst nicht genannt.',
+    privacyNote: 'Datenschutz: Diese Seite läuft ohne Tracking, Analyse-Tools, Cookies und ohne Einbindung externer Inhalte; es werden keine personenbezogenen Daten verarbeitet oder übertragen.',
+    footer: 'Alle Angaben ohne Gewähr · Impressum siehe oben.',
+    consoleInfo: '{mas} mAs · Quantenrauschen ≈ {s} % · CTDIvol ≈ {c} mGy (Schätzung, axial; DRW Abdomen nach BfS: 12 mGy)'
+  },
+  en: {
+    h1: 'CT Metal Artifacts & MLP Trace Correction — Sinogram, Filtered Backprojection and Continual Learning',
+    sub: 'Radon transform and FBP reconstruction simulated live: draw metal artifacts into the image, watch the traces appear in the sinogram, and train a multilayer perceptron that fills them from context — including continual-learning strategies against catastrophic forgetting.',
+    upload: 'Upload image', phantom: 'Load example phantom', resLbl: 'Resolution',
+    res: ['128 (very fast)', '256 (smooth)', '512 (original, slow)'],
+    brushLbl: 'Brush', kvpLbl: 'Tube voltage', maLbl: 'Tube current', msLbl: 'Exposure time',
+    monoChk: 'MonoE ({v} keV)', clearMetal: 'Remove metal', viewLbl: 'View',
+    viewArtefact: 'Metal artifacts', viewCorr: 'MLP-corrected',
+    resetModel: 'Reset MLP',
+    p1Title: '1 · Image (draw metal here)',
+    imgStatus: 'Drag to draw metal (orange). Images can also be dropped here.',
+    sinoTitleA: '2 · Sinogram (red = metal traces)',
+    sinoTitleC: '2 · Sinogram (MLP-corrected, red = filled traces)',
+    sinoStatus: 'Vertical: projection angle 0–179°, horizontal: detector position. Polychromatic model: 120-kVp spectrum with energy-dependent attenuation of tissue and metal — beam hardening produces the dark extinction bands between adjacent metal pieces (and cupping in soft tissue). Quantum noise (Poisson statistics) follows from the set mAs value; the MonoE checkbox irradiates monoenergetically at the energy set on the kVp slider — beam hardening, cupping and extinction bands disappear.',
+    reconTitleA: '3 · Reconstruction (FBP, with artifacts)',
+    reconTitleC: '3 · Reconstruction (FBP after MLP correction)',
+    reconStatusA: 'Metal produces streak and shadow artifacts.',
+    reconStatusNoMetal: 'No metal drawn — nothing to correct.',
+    reconStatusCorr: 'MLP-corrected · RMSE in the traces: {b} → {a} (normalized)',
+    traceInfoNone: 'No metal drawn yet.', traceInfoSome: 'Metal traces in sinogram: {n} pixels',
+    p4Title: '4 · MLP training (trace inpainting)',
+    epochsLbl: 'Epochs', hiddenLbl: 'Hidden', lrLbl: 'Learning rate',
+    strategyLbl: 'Continual-training strategy',
+    bankInfoNone: 'Stored training datasets: {n}', bankInfoSome: 'Stored training datasets: {n} (replay/all available)',
+    trainBtnNew: 'Train MLP', trainBtnCont: 'Continue training', stopBtn: 'Stop',
+    trainStatusIdle: 'Draw metal, then train.',
+    trainStatusNoMetal: 'No metal in the image — please draw metal first.',
+    trainStatusNew: 'Training a new MLP …',
+    trainStatusCont: 'Training continues ({n} trace pixels, strategy: {s}) …',
+    trainStatusAborted: 'Training aborted.',
+    trainStatusDone: 'Training finished · final loss ≈ {l}',
+    trainProgress: 'Epoch {e}/{t} · loss ≈ {l} · {n} trace pixels',
+    lossLbl: 'Loss curve (log scale), MSE against the clean sinogram',
+    trainBtnInvalidated: 'MLP reset — ready for a new training.',
+    resetBtnInvalidated: 'MLP and dataset bank reset — ready for a new training.',
+    strategies: [
+      { value: 'naive', label: 'Current dataset only (fine-tuning)',
+        expl: '<b>Current dataset only (fine-tuning):</b> The MLP sees only the trace pixels of the current image. Fastest for the new image, but knowledge about previous images is never revisited — risk: catastrophic forgetting.' },
+      { value: 'replay', label: 'Replay: 70% new + 30% old datasets',
+        expl: '<b>Replay (70% new + 30% old):</b> Experience Replay. Every batch mixes new samples with random samples from the stored old datasets. Old knowledge is repeatedly "replayed" and retained — the classic remedy against forgetting.' },
+      { value: 'all', label: 'All datasets mixed',
+        expl: '<b>All datasets mixed:</b> Every training sample is drawn uniformly from all stored datasets. The MLP learns a shared inpainting rule across images instead of just the latest anatomy — balanced, but less focus on the new image per epoch.' },
+      { value: 'frozen', label: 'Last layer only (rest frozen)',
+        expl: '<b>Last layer only (rest frozen):</b> The hidden layers stay untouched; only the output layer adapts. The learned features (context patterns of the traces) are protected, only their "translation" into sinogram values is adjusted — conservative but robust.' },
+      { value: 'gentle', label: 'Gentle: learning rate at 10%',
+        expl: '<b>Gentle (learning rate 10%):</b> Same data as plain fine-tuning, but much smaller Adam steps. The weights barely leave their previous minimum — forgets more slowly, but also learns more slowly.' },
+      { value: 'l2sp', label: 'Anchor to old weights (L2-SP)',
+        expl: '<b>Anchor to old weights (L2-SP):</b> Every weight step is additionally penalized with a spring pulling back to the old state (simplified EWC). The MLP may drift for the new image, but the further, the more expensive — keeps a compromise between old and new.' }
+    ],
+    background: '<b>Didactic background:</b> An MLP that has learned to fill metal traces on image A partially forgets this knowledge when fine-tuned only on image B — <i>catastrophic forgetting</i>. That is exactly what you can observe here: first train on image A, then load image B, draw metal there and continue training with one of the strategies. Afterwards, use the view toggle to check how well the correction still works on A and B; the RMSE is shown below the reconstruction. Typically: <i>current dataset only</i> learns B fastest and degrades A most; <i>replay</i> and <i>all datasets mixed</i> keep both nearly equally good; <i>frozen layers</i>, <i>small learning rate</i> and <i>L2-SP</i> are compromises that preserve old knowledge but adapt more slowly to new data.',
+    hint: 'All computations (Radon transform, FBP, MLP training) run entirely locally in your browser — no data is transmitted.',
+    discTitle: 'Disclaimer. ',
+    disc: 'This simulation is aimed at interested medical physics experts (MPEs) and professionals in radiological physics and serves exclusively to illustrate how metal artifacts arise in CT reconstruction and how neural trace correction (metal artifact reduction, MAR) works in principle. It does not represent any specific CT scanner and is not intended to simulate one — projection geometry, number of angles, attenuation coefficients and the simplified MLP model are deliberately vendor-neutral placeholders. The trace correction trained here is a didactic simplification and not a clinically deployable or validated artifact reduction; in practice, the respective vendor specifications, applicable standards and radiation-protection regulations apply. Uploaded images are processed locally in the browser only. All information provided without warranty — any liability for damages arising from the use of this demonstration is excluded.',
+    imprTitle: 'Legal notice · Information pursuant to § 5 DDG (German Digital Services Act)',
+    imprOperator: 'Operator:', imprContact: 'Contact:',
+    imprResp: 'Responsible for content:', imprRespName: 'Timo Damm, address as above.',
+    imprNote: 'Note: This private site does not constitute a commercial or official activity of the operator; an employer is deliberately not named here.',
+    privacyNote: 'Privacy: This site runs without tracking, analytics tools, cookies or embedded third-party content; no personal data is processed or transmitted.',
+    footer: 'All information without warranty · legal notice above.',
+    consoleInfo: '{mas} mAs · quantum noise ≈ {s} % · CTDIvol ≈ {c} mGy (estimate, axial; abdominal DRL per BfS: 12 mGy)'
+  }
+};
+function t(key) { return L[lang][key]; }
+function tf(key, vars) {
+  let s = L[lang][key];
+  for (const k in vars) s = s.split('{' + k + '}').join(vars[k]);
+  return s;
+}
+
+// ============================================================
+// Konstanten & Zustand
+// ============================================================
+const DISP = 512;
+const NANG = 180;
+const METAL_MU = 6.0;
+const TRACE_EPS = 0.08;
+
+let P = 256;
+let img512 = null;
+let metal512 = new Float32Array(DISP * DISP);
+let cleanSino = null;
+let sino = null;
+let traceMask = null;
+let recon = null;
+let sinoScale = 1, reconScale = 1;
+
+// ============================================================
+// Interpolation
+// ============================================================
+function bilinear(img, n, x, y) {
+  if (x < 0 || y < 0 || x >= n - 1 || y >= n - 1) return 0;
+  const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0;
+  const i = y0 * n + x0;
+  const a = img[i], b = img[i + 1], c = img[i + n], d = img[i + n + 1];
+  return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy;
+}
+
+// ============================================================
+// Radon-Transformation
+// ============================================================
+function radon(img, n, out) {
+  const c = (n - 1) / 2, L = c * 1.45, nsteps = n;
+  for (let a = 0; a < NANG; a++) {
+    const th = a * Math.PI / NANG;
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const off = a * n;
+    for (let j = 0; j < n; j++) {
+      const s = j - c;
+      const sx = c + s * cs, sy = c + s * sn;
+      let sum = 0;
+      for (let k = 0; k < nsteps; k++) {
+        const t = -L + (k + 0.5) * (2 * L / nsteps);
+        sum += bilinear(img, n, sx - sn * t, sy + cs * t);
+      }
+      out[off + j] = sum;
+    }
+  }
+}
+
+// ============================================================
+// FFT (Radix-2)
+// ============================================================
+function fft(re, im) {
+  const M = re.length;
+  for (let i = 1, j = 0; i < M; i++) {
+    let bit = M >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j |= bit;
+    if (i < j) {
+      let tmp = re[i]; re[i] = re[j]; re[j] = tmp;
+      tmp = im[i]; im[i] = im[j]; im[j] = tmp;
+    }
+  }
+  for (let len = 2; len <= M; len <<= 1) {
+    const ang = -2 * Math.PI / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < M; i += len) {
+      let cwr = 1, cwi = 0;
+      for (let k = 0; k < half; k++) {
+        const i0 = i + k, i1 = i0 + half;
+        const ur = re[i0], ui = im[i0];
+        const xr = re[i1], xi = im[i1];
+        const vr = xr * cwr - xi * cwi;
+        const vi = xr * cwi + xi * cwr;
+        re[i0] = ur + vr; im[i0] = ui + vi;
+        re[i1] = ur - vr; im[i1] = ui - vi;
+        const nwr = cwr * wr - cwi * wi;
+        cwi = cwr * wi + cwi * wr; cwr = nwr;
+      }
+    }
+  }
+}
+function ifft(re, im) {
+  const M = re.length;
+  for (let i = 0; i < M; i++) im[i] = -im[i];
+  fft(re, im);
+  for (let i = 0; i < M; i++) { re[i] /= M; im[i] = -im[i] / M; }
+}
+
+// ============================================================
+// Gefilterte Rückprojektion (FBP, Hamming-Fenster)
+// ============================================================
+let fbFilterH = null, fbM = 0;
+function buildFilter(M) {
+  fbM = M; fbFilterH = new Float32Array(M);
+  for (let k = 0; k < M; k++) {
+    const kk = k <= M / 2 ? k : M - k;
+    const f = kk / (M / 2);
+    fbFilterH[k] = (kk / M) * (0.54 + 0.46 * Math.cos(Math.PI * f));
+  }
+}
+function fbp(sinoIn, n, out) {
+  const M = 2 * n;
+  if (fbM !== M) buildFilter(M);
+  const re = new Float32Array(M), im = new Float32Array(M);
+  const filtered = new Float32Array(NANG * n);
+  for (let a = 0; a < NANG; a++) {
+    re.fill(0); im.fill(0);
+    const off = a * n;
+    for (let j = 0; j < n; j++) re[j] = sinoIn[off + j];
+    fft(re, im);
+    for (let k = 0; k < M; k++) { re[k] *= fbFilterH[k]; im[k] *= fbFilterH[k]; }
+    ifft(re, im);
+    for (let j = 0; j < n; j++) filtered[off + j] = re[j];
+  }
+  out.fill(0);
+  const c = (n - 1) / 2, scale = Math.PI / NANG;
+  for (let a = 0; a < NANG; a++) {
+    const th = a * Math.PI / NANG;
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const off = a * n;
+    for (let y = 0; y < n; y++) {
+      const yy = y - c;
+      const base = y * n;
+      const sConst = yy * sn + c;
+      for (let x = 0; x < n; x++) {
+        const s = (x - c) * cs + sConst;
+        if (s >= 0 && s < n - 1) {
+          const sg = off + s, s0 = sg | 0, f = sg - s0;
+          out[base + x] += scale * (filtered[s0] * (1 - f) + filtered[s0 + 1] * f);
+        }
+      }
+    }
+  }
+}
+
+// ============================================================
+// Bild laden / Phantom
+// ============================================================
+function fitImage(imgLike) {
+  const cv = document.createElement('canvas');
+  cv.width = DISP; cv.height = DISP;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, DISP, DISP);
+  const s = Math.min(DISP / imgLike.width, DISP / imgLike.height);
+  const w = imgLike.width * s, h = imgLike.height * s;
+  ctx.drawImage(imgLike, (DISP - w) / 2, (DISP - h) / 2, w, h);
+  const d = ctx.getImageData(0, 0, DISP, DISP).data;
+  img512 = new Float32Array(DISP * DISP);
+  imgVersion++;
+  for (let i = 0; i < DISP * DISP; i++) {
+    img512[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
+  }
+  resetPipeline();
+}
+
+function drawEllipse(arr, cx, cy, rx, ry, val) {
+  const x0 = Math.max(0, Math.floor(cx - rx)), x1 = Math.min(DISP - 1, Math.ceil(cx + rx));
+  const y0 = Math.max(0, Math.floor(cy - ry)), y1 = Math.min(DISP - 1, Math.ceil(cy + ry));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const dx = (x - cx) / rx, dy = (y - cy) / ry;
+    const r = Math.sqrt(dx * dx + dy * dy);
+    if (r <= 1) {
+      const w = Math.min(1, (1 - r) * rx * 0.5);
+      const i = y * DISP + x;
+      arr[i] = Math.max(arr[i], val * Math.min(1, w));
+    }
+  }
+}
+function loadPhantom() {
+  img512 = new Float32Array(DISP * DISP);
+  imgVersion++;
+  drawEllipse(img512, 256, 256, 225, 245, 0.22);
+  drawEllipse(img512, 256, 256, 208, 228, 0.08);
+  drawEllipse(img512, 190, 190, 48, 60, 0.42);
+  drawEllipse(img512, 320, 300, 36, 30, 0.55);
+  drawEllipse(img512, 300, 170, 26, 22, 0.35);
+  drawEllipse(img512, 210, 320, 18, 26, 0.5);
+  drawEllipse(img512, 256, 60, 90, 22, 0.3);
+  resetPipeline();
+}
+
+// ============================================================
+// Pipeline
+// ============================================================
+function downsampleGray(src512, m) {
+  const f = DISP / m, out = new Float32Array(m * m);
+  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+    let s = 0;
+    for (let yy = 0; yy < f; yy++) for (let xx = 0; xx < f; xx++) {
+      s += src512[(y * f + yy) * DISP + x * f + xx];
+    }
+    out[y * m + x] = s / (f * f);
+  }
+  return out;
+}
+function downsampleMask(src512, m) {
+  const f = DISP / m, out = new Uint8Array(m * m), q = f * f * 0.25;
+  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+    let s = 0;
+    for (let yy = 0; yy < f; yy++) for (let xx = 0; xx < f; xx++) {
+      if (src512[(y * f + yy) * DISP + x * f + xx] > 0.5) s++;
+    }
+    out[y * m + x] = s > q ? 1 : 0;
+  }
+  return out;
+}
+
+function resetPipeline() {
+  metal512.fill(0);
+  recomputeClean();
+  scheduleUpdate(true);
+}
+function recomputeClean() {
+  const muP = downsampleGray(img512, P);
+  cleanSino = new Float32Array(NANG * P);
+  radon(muP, P, cleanSino);
+  sinoScale = 1e-9;
+  for (let i = 0; i < cleanSino.length; i++) if (cleanSino[i] > sinoScale) sinoScale = cleanSino[i];
+  const tmpRecon = new Float32Array(P * P);
+  fbp(cleanSino, P, tmpRecon);
+  reconScale = 1e-9;
+  for (let i = 0; i < tmpRecon.length; i++) { const v = Math.abs(tmpRecon[i]); if (v > reconScale) reconScale = v; }
+  regenerateNoise();
+}
+
+// Quantenrauschfeld (Gauss-Reservoir, deterministisch pro Bild/Geometrie)
+let noiseG = null;
+function regenerateNoise() {
+  noiseG = new Float32Array(NANG * P);
+  let spare = null;
+  for (let i = 0; i < noiseG.length; i++) {
+    if (spare !== null) { noiseG[i] = spare; spare = null; continue; }
+    let u1 = Math.random(), u2 = Math.random();
+    if (u1 < 1e-12) u1 = 1e-12;
+    const r = Math.sqrt(-2 * Math.log(u1));
+    noiseG[i] = r * Math.cos(2 * Math.PI * u2);
+    spare = r * Math.sin(2 * Math.PI * u2);
+  }
+}
+
+// ---------- Polychromatisches Vorwärtsmodell (Strahlhärtung) ----------
+// 120-kVp-Spektrum (Kramers-Kontinuum mit Vorfilterung), wirksame Auswertungs-
+// energie PEFF. Gewebe ~ Wasser-Fit, Metall ~ Photoeffekt (E^-3) + Compton.
+const PEFF = 70;              // keV: wirksame Energie, auf die die "Konsole" auswertet (MonoE)
+const BH_W = 0.25;            // Compton-Anteil der Metallschwächung
+const POLY_S = [], POLY_FT = [], POLY_FM = [];
+let monoE = false;            // MonoE-Schalter: monochromatische 70-keV-Auswertung
+
+// Energieabhaengige Schwaechung (relativ zu Wasser @ PEFF):
+function muWaterRel(E) {   // Gewebe (Wasser-Fit an Literaturwerte)
+  const muW = E => 0.0145 + 0.0868 * Math.exp(-E / 22.6);
+  return muW(E) / muW(PEFF);
+}
+function muMetalRel(E) {   // Metall: Photoeffekt (~E^-3) + Compton-Anteil
+  return METAL_MU * ((1 - BH_W) * Math.pow(PEFF / E, 3) + BH_W * (PEFF / E));
+}
+function currentKvp() { return +document.getElementById('kvpSlider').value; }
+
+function buildPoly(kVp) {    // Kramers-Kontinuum bis kVp, Al-Vorfilterung
+  POLY_S.length = 0; POLY_FT.length = 0; POLY_FM.length = 0;
+  let sSum = 0;
+  const energies = [], ws = [];
+  for (let E = 15; E < kVp; E += 5) {
+    const s = E * (kVp - E) * Math.exp(-(20 / E) * (20 / E)); // Kramers + Al-Vorfilter
+    energies.push(E); ws.push(s); sSum += s;
+  }
+  for (let k = 0; k < ws.length; k++) {
+    POLY_S.push(ws[k] / sSum);
+    POLY_FT.push(muWaterRel(energies[k]));
+    POLY_FM.push(muMetalRel(energies[k]));
+  }
+}
+buildPoly(120);
+
+function updateMonoLabel() {
+  document.getElementById('monoChkLbl').textContent = tf('monoChk', { v: currentKvp() });
+}
+
+// ---------- Dosis-/Photonenmodell: N0 ~ mAs ----------
+function currentMas() {
+  const ma = +document.getElementById('maSlider').value;
+  const ms = +document.getElementById('msSlider').value;
+  return ma * ms / 1000;
+}
+function photonCount(mas) { return 200 * mas; }   // Photonen pro Strahl (normiert)
+
+// CTDIvol-Abschaetzung: kalibriert am BfS-DRW "Abdomen" (12 mGy, ~100 mAs @ 120 kVp)
+function ctdiVol() {
+  const mas = currentMas();
+  const kv = currentKvp();
+  return 12 * (mas / 100) * Math.pow(kv / 120, 2.5);
+}
+function updateConsoleInfo() {
+  const mas = currentMas();
+  const sigma = 100 / Math.sqrt(photonCount(mas));   // rel. Quantenrauschen bei voller Intensitaet
+  document.getElementById('consoleInfo').textContent =
+    tf('consoleInfo', { mas: mas, s: sigma.toFixed(2), c: ctdiVol().toFixed(1) });
+}
+
+// Gemessenes Sinogramm: polychromatische Intensitaet + optionale
+// Poisson-Zaehlung -> Ruecktransform per ln, wie die CT-Konsole.
+function computeMeasuredSino(projT, projM) {
+  const N0 = photonCount(currentMas());
+  const nE = POLY_S.length;
+  const out = new Float32Array(projT.length);
+  for (let i = 0; i < out.length; i++) {
+    const xt = Math.max(0, projT[i]) / sinoScale;          // Gewebeintegral (normiert)
+    const xm = projM ? Math.max(0, projM[i]) * METAL_MU / sinoScale : 0; // Metallintegral
+    let I;
+    if (monoE) {                                            // monoenergetisch @ Slider-Energie
+      const E = currentKvp();                               // keV (Checkbox: Strahlqualitaet)
+      I = Math.exp(-(muWaterRel(E) * xt + muMetalRel(E) * xm));
+    } else {                                                // polychromatisch: Strahlhärtung
+      I = 0;
+      for (let k = 0; k < nE; k++) {
+        I += POLY_S[k] * Math.exp(-(POLY_FT[k] * xt + POLY_FM[k] * xm));
+      }
+    }
+    let n = N0 * I + Math.sqrt(N0 * I) * (noiseG ? noiseG[i] : 0); // Poisson-Zaehlung
+    if (n < 0.25) n = 0.25;                                 // Photon-Starvation-Schwelle
+    let p = -Math.log(n / N0);
+    if (p < -0.2) p = -0.2;
+    if (p > 8) p = 8;
+    out[i] = p * sinoScale;
+  }
+  return out;
+}
+
+function updateAll() {
+  const maskP = downsampleMask(metal512, P);
+  let hasMetal = false;
+  for (let i = 0; i < maskP.length; i++) if (maskP[i]) { hasMetal = true; break; }
+
+  traceMask = new Uint8Array(NANG * P);
+  let metalProjArr = null;
+  if (hasMetal) {
+    metalProjArr = new Float32Array(NANG * P);
+    radon(maskP, P, metalProjArr);          // Metallmaske separat projizieren
+    for (let i = 0; i < traceMask.length; i++) {
+      if (metalProjArr[i] > TRACE_EPS) traceMask[i] = 1;
+    }
+  }
+  // Polychromatische Messung (Strahlhärtung) + Quantenrauschen
+  sino = computeMeasuredSino(cleanSino, metalProjArr);
+  recon = new Float32Array(P * P);
+  fbp(sino, P, recon);
+
+  let traceCount = 0;
+  for (let i = 0; i < traceMask.length; i++) traceCount += traceMask[i];
+  document.getElementById('traceInfo').textContent = traceCount
+    ? tf('traceInfoSome', { n: traceCount })
+    : t('traceInfoNone');
+
+  drawImagePanel();
+  drawSinoPanel(sino, traceMask, document.getElementById('sinoCanvas'));
+  drawReconPanel(recon, document.getElementById('reconCanvas'));
+  document.getElementById('trainBtn').disabled = traceCount === 0;
+  applyView();
+}
+
+// ============================================================
+// Rendering
+// ============================================================
+const imgCanvas = document.getElementById('imgCanvas');
+const imgCtx = imgCanvas.getContext('2d');
+const imgData = imgCtx.createImageData(DISP, DISP);
+
+function drawImagePanel() {
+  const d = imgData.data;
+  for (let i = 0; i < DISP * DISP; i++) {
+    const m = metal512[i] > 0.5;
+    const v = Math.max(0, Math.min(1, img512[i])) * 255;
+    const p = i * 4;
+    if (m) { d[p] = 255; d[p + 1] = 140; d[p + 2] = 0; }
+    else { d[p] = v; d[p + 1] = v; d[p + 2] = v; }
+    d[p + 3] = 255;
+  }
+  imgCtx.putImageData(imgData, 0, 0);
+}
+
+function drawSinoPanel(s, mask, canvas) {
+  const n = P;
+  const tmp = document.createElement('canvas');
+  tmp.width = n; tmp.height = NANG;
+  const tctx = tmp.getContext('2d');
+  const td = tctx.createImageData(n, NANG);
+  const dd = td.data;
+  for (let a = 0; a < NANG; a++) for (let j = 0; j < n; j++) {
+    const i = a * n + j, p = i * 4;
+    if (mask && mask[i]) { dd[p] = 255; dd[p + 1] = 40; dd[p + 2] = 40; }
+    else {
+      const v = Math.max(0, Math.min(1, s[i] / (sinoScale * 1.15))) * 255;
+      dd[p] = v; dd[p + 1] = v; dd[p + 2] = v;
+    }
+    dd[p + 3] = 255;
+  }
+  tctx.putImageData(td, 0, 0);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(tmp, 0, 0, 512, 512);
+}
+
+function drawReconPanel(r, canvas) {
+  const n = P;
+  const tmp = document.createElement('canvas');
+  tmp.width = n; tmp.height = n;
+  const tctx = tmp.getContext('2d');
+  const td = tctx.createImageData(n, n);
+  const dd = td.data;
+  for (let i = 0; i < n * n; i++) {
+    const v = Math.max(0, Math.min(1, r[i] / (reconScale * 1.05))) * 255;
+    const p = i * 4;
+    dd[p] = v; dd[p + 1] = v; dd[p + 2] = v; dd[p + 3] = 255;
+  }
+  tctx.putImageData(td, 0, 0);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(tmp, 0, 0, 512, 512);
+}
+
+// ============================================================
+// Metall zeichnen
+// ============================================================
+let drawing = false, dirty = false, lastUpdate = 0;
+const brushSlider = document.getElementById('brushSlider');
+document.getElementById('brushVal').textContent = brushSlider.value;
+brushSlider.addEventListener('input', () => {
+  document.getElementById('brushVal').textContent = brushSlider.value;
+});
+
+function canvasPos(e) {
+  const r = imgCanvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) / r.width * DISP,
+    y: (e.clientY - r.top) / r.height * DISP
+  };
+}
+function paintMetal(x, y) {
+  const r = +brushSlider.value, r2 = r * r;
+  const x0 = Math.max(0, Math.floor(x - r)), x1 = Math.min(DISP - 1, Math.ceil(x + r));
+  const y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(DISP - 1, Math.ceil(y + r));
+  for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+    const dx = xx - x, dy = yy - y;
+    if (dx * dx + dy * dy <= r2) metal512[yy * DISP + xx] = 1;
+  }
+  dirty = true;
+}
+imgCanvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  imgCanvas.setPointerCapture(e.pointerId);
+  drawing = true;
+  const p = canvasPos(e); paintMetal(p.x, p.y);
+});
+imgCanvas.addEventListener('pointermove', e => {
+  if (!drawing) return;
+  const p = canvasPos(e); paintMetal(p.x, p.y);
+});
+function endDraw() {
+  if (!drawing && !dirty) return;
+  drawing = false;
+  scheduleUpdate(true);
+}
+imgCanvas.addEventListener('pointerup', endDraw);
+imgCanvas.addEventListener('pointercancel', endDraw);
+
+function scheduleUpdate(force) {
+  const now = performance.now();
+  const minInterval = P >= 512 ? 400 : (P >= 256 ? 120 : 40);
+  if (force || now - lastUpdate >= minInterval) {
+    lastUpdate = now; dirty = false; updateAll();
+  } else {
+    dirty = true;
+  }
+}
+(function loop() {
+  if (dirty) scheduleUpdate(false);
+  requestAnimationFrame(loop);
+})();
+
+// ============================================================
+// MLP: 17 -> H -> H -> 1, ReLU, Adam
+// ============================================================
+const NFEAT = 17;
+let mlp = null, acts = null, deltas = null;
+let training = false, stopTraining = false;
+let viewMode = 'artefact';
+
+// --- Continual-Learning-Zustand ---
+let imgVersion = 0;
+let dataBank = [];
+let curDS = null;
+let frozenHidden = false;
+let Wold = null;
+const L2SP_LAMBDA = 0.01;
+
+function snapshotDataset() {
+  return {
+    ver: imgVersion, P,
+    sino: new Float32Array(sino),
+    cleanSino: new Float32Array(cleanSino),
+    sinoScale,
+    samples: samples.map(s => s.slice())
+  };
+}
+function curDataset() { return { ver: imgVersion, P, sino, cleanSino, sinoScale, samples }; }
+
+function updateBankInfo() {
+  const n = dataBank.length;
+  document.getElementById('bankInfo').textContent =
+    n ? tf('bankInfoSome', { n }) : tf('bankInfoNone', { n });
+}
+
+function updateStrategyExpl() {
+  const sel = document.getElementById('strategySel');
+  const st = t('strategies').find(s => s.value === sel.value);
+  document.getElementById('strategyExpl').innerHTML = st ? st.expl : '';
+}
+
+function makeMLP(hidden) {
+  const sizes = [NFEAT, hidden, hidden, 1];
+  const layers = [];
+  for (let i = 0; i < sizes.length - 1; i++) {
+    const nin = sizes[i], nout = sizes[i + 1];
+    const Ly = {
+      nin, nout,
+      W: new Float32Array(nout * nin), b: new Float32Array(nout),
+      gW: new Float32Array(nout * nin), gb: new Float32Array(nout),
+      mW: new Float32Array(nout * nin), vW: new Float32Array(nout * nin),
+      mb: new Float32Array(nout), vb: new Float32Array(nout),
+    };
+    const std = Math.sqrt(2 / nin);
+    for (let k = 0; k < Ly.W.length; k++) Ly.W[k] = (Math.random() * 2 - 1) * std;
+    layers.push(Ly);
+  }
+  mlp = { sizes, layers };
+  acts = sizes.map(s => new Float32Array(s));
+  deltas = sizes.slice(1).map(s => new Float32Array(s));
+}
+
+function mlpForward(x) {
+  acts[0].set(x);
+  const nl = mlp.layers.length;
+  let cur = acts[0];
+  for (let li = 0; li < nl; li++) {
+    const Ly = mlp.layers[li], out = acts[li + 1];
+    const isLast = li === nl - 1;
+    for (let o = 0; o < Ly.nout; o++) {
+      let s = Ly.b[o];
+      const off = o * Ly.nin;
+      for (let i = 0; i < Ly.nin; i++) s += Ly.W[off + i] * cur[i];
+      out[o] = isLast ? s : (s > 0 ? s : 0);
+    }
+    cur = out;
+  }
+  return cur[0];
+}
+
+function mlpBackward(target) {
+  const nl = mlp.layers.length;
+  deltas[nl - 1][0] = 2 * (acts[nl][0] - target);
+  for (let li = nl - 1; li >= 0; li--) {
+    const Ly = mlp.layers[li], d = deltas[li], x = acts[li];
+    const gradAllowed = !frozenHidden || li === nl - 1;
+    for (let o = 0; o < Ly.nout; o++) {
+      const dv = d[o];
+      if (dv === 0) continue;
+      const off = o * Ly.nin;
+      if (gradAllowed) {
+        Ly.gb[o] += dv;
+        for (let i = 0; i < Ly.nin; i++) Ly.gW[off + i] += dv * x[i];
+      }
+    }
+    if (li > 0) {
+      const dPrev = deltas[li - 1];
+      dPrev.fill(0);
+      for (let o = 0; o < Ly.nout; o++) {
+        const dv = d[o];
+        if (dv === 0) continue;
+        const off = o * Ly.nin;
+        for (let i = 0; i < Ly.nin; i++) dPrev[i] += dv * Ly.W[off + i];
+      }
+      const actIn = acts[li];
+      for (let i = 0; i < Ly.nin; i++) if (actIn[i] <= 0) dPrev[i] = 0;
+    }
+  }
+}
+
+let adamT = 0;
+function adamStep(lr, batch) {
+  adamT++;
+  const b1 = 0.9, b2 = 0.999, eps = 1e-8;
+  const c1 = 1 - Math.pow(b1, adamT), c2 = 1 - Math.pow(b2, adamT);
+  const upd = (Pa, G, Ma, Va, anchor) => {
+    for (let k = 0; k < Pa.length; k++) {
+      let g = G[k] / batch;
+      if (anchor) g += L2SP_LAMBDA * (Pa[k] - anchor[k]);
+      Ma[k] = b1 * Ma[k] + (1 - b1) * g;
+      Va[k] = b2 * Va[k] + (1 - b2) * g * g;
+      Pa[k] -= lr * (Ma[k] / c1) / (Math.sqrt(Va[k] / c2) + eps);
+      G[k] = 0;
+    }
+  };
+  for (let li = 0; li < mlp.layers.length; li++) {
+    const Ly = mlp.layers[li];
+    if (frozenHidden && li < mlp.layers.length - 1) {
+      Ly.gW.fill(0); Ly.gb.fill(0);
+      continue;
+    }
+    const anchor = (Wold && Wold[li]) ? Wold[li] : null;
+    upd(Ly.W, Ly.gW, Ly.mW, Ly.vW, anchor);
+    upd(Ly.b, Ly.gb, Ly.mb, Ly.vb, null);
+  }
+}
+
+// ============================================================
+// Trainingsdaten: Spurpixel mit Kontext-Features
+// ============================================================
+let samples = [];
+
+function buildSamples() {
+  samples = [];
+  const n = P;
+  for (let a = 0; a < NANG; a++) {
+    let j = 0;
+    const off = a * n;
+    while (j < n) {
+      if (traceMask[off + j]) {
+        let l = j; while (l > 0 && traceMask[off + l - 1]) l--;
+        let r = j; while (r < n - 1 && traceMask[off + r + 1]) r++;
+        for (let k = l; k <= r; k++) samples.push([a, k, l, r]);
+        j = r + 1;
+      } else j++;
+    }
+  }
+  return samples.length;
+}
+
+function sampleFeatures(ds, smp, out) {
+  const a = smp[0], j = smp[1], l = smp[2], r = smp[3];
+  const n = ds.P, c = (n - 1) / 2, off = a * n, sc = ds.sinoScale;
+  out[0] = (j - c) / c;
+  out[1] = a / NANG;
+  out[2] = (j - l) / n;
+  out[3] = (r - j) / n;
+  out[4] = (r - l + 1) / n;
+  for (let k = 1; k <= 5; k++) {
+    out[4 + k] = ds.sino[off + Math.max(0, l - k)] / sc;
+    out[9 + k] = ds.sino[off + Math.min(n - 1, r + k)] / sc;
+  }
+}
+
+// ============================================================
+// Training (in Chunks, UI bleibt flüssig)
+// ============================================================
+const lossHist = [];
+let lossEMA = null, epoch = 0, totalEpochs = 1, stepInEpoch = 0, stepsPerEpoch = 1;
+
+function drawLoss() {
+  const c = document.getElementById('lossCanvas'), ctx = c.getContext('2d');
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, c.width, c.height);
+  if (lossHist.length < 2) return;
+  let maxL = -Infinity, minL = Infinity;
+  for (const v of lossHist) { if (v > maxL) maxL = v; if (v < minL) minL = v; }
+  const lmin = Math.log10(minL + 1e-9), lmax = Math.log10(maxL + 1e-9);
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.5; ctx.beginPath();
+  lossHist.forEach((v, i) => {
+    const x = i / (lossHist.length - 1) * (c.width - 8) + 4;
+    const lv = Math.log10(v + 1e-9);
+    const y = c.height - 6 - (lv - lmin) / Math.max(1e-9, lmax - lmin) * (c.height - 14);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function drawSample(strategy) {
+  const olds = dataBank.filter(d => d.ver !== imgVersion);
+  if (strategy === 'replay' && olds.length && Math.random() < 0.3) {
+    const ds = olds[(Math.random() * olds.length) | 0];
+    return { ds, smp: ds.samples[(Math.random() * ds.samples.length) | 0] };
+  }
+  if (strategy === 'all' && dataBank.length) {
+    const ds = dataBank[(Math.random() * dataBank.length) | 0];
+    return { ds, smp: ds.samples[(Math.random() * ds.samples.length) | 0] };
+  }
+  return { ds: curDS, smp: curDS.samples[(Math.random() * curDS.samples.length) | 0] };
+}
+
+function trainChunk() {
+  if (stopTraining || epoch >= totalEpochs) { finishTraining(); return; }
+  const t0 = performance.now();
+  const strategy = document.getElementById('strategySel').value;
+  let lr = +document.getElementById('lrInput').value;
+  if (strategy === 'gentle') lr *= 0.1;
+  const feat = new Float32Array(NFEAT);
+  const BATCH = 32;
+  while (performance.now() - t0 < 40 && epoch < totalEpochs) {
+    let loss = 0;
+    for (let b = 0; b < BATCH; b++) {
+      const item = drawSample(strategy);
+      const ds = item.ds, s = item.smp, dsn = ds.P;
+      sampleFeatures(ds, s, feat);
+      const y = mlpForward(feat);
+      const target = ds.cleanSino[s[0] * dsn + s[1]] / ds.sinoScale;
+      loss += (y - target) * (y - target);
+      mlpBackward(target);
+    }
+    adamStep(lr, BATCH);
+    loss /= BATCH;
+    lossEMA = lossEMA === null ? loss : 0.05 * loss + 0.95 * lossEMA;
+    if (stepInEpoch % 10 === 0) lossHist.push(lossEMA);
+    stepInEpoch++;
+    if (stepInEpoch >= stepsPerEpoch) { stepInEpoch = 0; epoch++; }
+  }
+  document.getElementById('trainStatus').textContent =
+    tf('trainProgress', { e: epoch, t: totalEpochs, l: lossEMA.toFixed(5), n: samples.length });
+  drawLoss();
+  requestAnimationFrame(trainChunk);
+}
+
+function finishTraining() {
+  training = false;
+  frozenHidden = false;
+  Wold = null;
+  document.getElementById('trainBtn').disabled = false;
+  document.getElementById('stopBtn').disabled = true;
+  if (stopTraining) {
+    document.getElementById('trainStatus').textContent = t('trainStatusAborted');
+    stopTraining = false;
+    return;
+  }
+  document.getElementById('trainStatus').textContent =
+    tf('trainStatusDone', { l: lossEMA.toFixed(5) });
+  updateTrainBtnLabel();
+  setView('corr');
+}
+
+function startTraining() {
+  training = true; stopTraining = false;
+  const strategy = document.getElementById('strategySel').value;
+  const fresh = !mlp;
+  const snap = snapshotDataset();
+  const idx = dataBank.findIndex(d => d.ver === imgVersion);
+  if (idx >= 0) dataBank[idx] = snap; else dataBank.push(snap);
+  if (dataBank.length > 12) dataBank.shift();
+  curDS = snap;
+  updateBankInfo();
+
+  if (fresh) {
+    lossHist.length = 0; adamT = 0;
+    makeMLP(+document.getElementById('hiddenInput').value);
+    document.getElementById('trainStatus').textContent = t('trainStatusNew');
+  } else {
+    const st = t('strategies').find(s => s.value === strategy);
+    document.getElementById('trainStatus').textContent =
+      tf('trainStatusCont', { n: samples.length, s: st ? st.label : strategy });
+  }
+
+  frozenHidden = (strategy === 'frozen') && !fresh;
+  Wold = (strategy === 'l2sp') && !fresh
+    ? mlp.layers.map(Ly => new Float32Array(Ly.W))
+    : null;
+
+  lossEMA = null;
+  totalEpochs = Math.max(1, Math.min(300, +document.getElementById('epochsInput').value | 0));
+  epoch = 0; stepInEpoch = 0;
+  stepsPerEpoch = Math.max(1, Math.ceil(samples.length / 32));
+  document.getElementById('trainBtn').disabled = true;
+  document.getElementById('stopBtn').disabled = false;
+  requestAnimationFrame(trainChunk);
+}
+
+// ============================================================
+// Ansicht umschalten: Artefakte vs. MLP-korrigiert
+// ============================================================
+function updateViewUI() {
+  const bA = document.getElementById('viewArtefactBtn');
+  const bC = document.getElementById('viewCorrBtn');
+  bA.classList.toggle('active', viewMode === 'artefact');
+  bC.classList.toggle('active', viewMode === 'corr');
+  bC.disabled = !mlp;
+  document.getElementById('sinoTitle').textContent = viewMode === 'corr'
+    ? t('sinoTitleC') : t('sinoTitleA');
+  document.getElementById('reconTitle').textContent = viewMode === 'corr'
+    ? t('reconTitleC') : t('reconTitleA');
+}
+function setView(mode) {
+  if (mode === 'corr' && !mlp) return;
+  viewMode = mode;
+  updateViewUI();
+  updateAll();
+}
+
+function applyView() {
+  updateViewUI();
+  const reconStatus = document.getElementById('reconStatus');
+  if (viewMode !== 'corr') {
+    reconStatus.textContent = t('reconStatusA');
+    return;
+  }
+  if (!mlp) return;
+  buildSamples();
+  if (!samples.length) {
+    reconStatus.textContent = t('reconStatusNoMetal');
+    return;
+  }
+  const corr = new Float32Array(sino);
+  const feat = new Float32Array(NFEAT);
+  const ds = curDataset();
+  let seBefore = 0, seAfter = 0, cnt = 0;
+  for (const s of samples) {
+    const i = s[0] * P + s[1];
+    const truth = cleanSino[i];
+    seBefore += (sino[i] - truth) * (sino[i] - truth);
+    sampleFeatures(ds, s, feat);
+    const y = mlpForward(feat) * sinoScale;
+    corr[i] = y;
+    seAfter += (y - truth) * (y - truth);
+    cnt++;
+  }
+  const rmseBefore = Math.sqrt(seBefore / Math.max(1, cnt)) / sinoScale;
+  const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
+  const reconCorr = new Float32Array(P * P);
+  fbp(corr, P, reconCorr);
+  drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'));
+  drawReconPanel(reconCorr, document.getElementById('reconCanvas'));
+  reconStatus.textContent = tf('reconStatusCorr',
+    { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
+}
+
+function updateTrainBtnLabel() {
+  document.getElementById('trainBtn').textContent = mlp ? t('trainBtnCont') : t('trainBtnNew');
+  document.getElementById('resetModelBtn').disabled = !mlp;
+}
+
+// ============================================================
+// Impressum / Disclaimer (statisch, zweisprachig)
+// ============================================================
+function renderStaticTexts() {
+  document.getElementById('h1').textContent = t('h1');
+  document.getElementById('sub').textContent = t('sub');
+  document.getElementById('uploadBtn').textContent = t('upload');
+  document.getElementById('phantomBtn').textContent = t('phantom');
+  document.getElementById('resLbl').textContent = t('resLbl');
+  document.getElementById('brushLbl').textContent = t('brushLbl');
+  document.getElementById('kvpLbl').textContent = t('kvpLbl');
+  document.getElementById('maLbl').textContent = t('maLbl');
+  document.getElementById('msLbl').textContent = t('msLbl');
+  updateMonoLabel();
+  updateConsoleInfo();
+  document.getElementById('clearMetalBtn').textContent = t('clearMetal');
+  document.getElementById('viewLbl').textContent = t('viewLbl');
+  document.getElementById('viewArtefactBtn').textContent = t('viewArtefact');
+  document.getElementById('viewCorrBtn').textContent = t('viewCorr');
+  document.getElementById('resetModelBtn').textContent = t('resetModel');
+  document.getElementById('p1Title').textContent = t('p1Title');
+  document.getElementById('imgStatus').textContent = t('imgStatus');
+  document.getElementById('sinoStatus').textContent = t('sinoStatus');
+  document.getElementById('p4Title').textContent = t('p4Title');
+  document.getElementById('epochsLbl').textContent = t('epochsLbl');
+  document.getElementById('hiddenLbl').textContent = t('hiddenLbl');
+  document.getElementById('lrLbl').textContent = t('lrLbl');
+  document.getElementById('strategyLbl').textContent = t('strategyLbl');
+  document.getElementById('stopBtn').textContent = t('stopBtn');
+  document.getElementById('lossLbl').textContent = t('lossLbl');
+  document.getElementById('backgroundExpl').innerHTML = t('background');
+  document.getElementById('hint').textContent = t('hint');
+  document.getElementById('discTitle').textContent = t('discTitle');
+  document.getElementById('disc').textContent = t('disc');
+  document.getElementById('footer').textContent = t('footer');
+  document.getElementById('impressumBox').innerHTML =
+    '<h2>' + t('imprTitle') + '</h2>' +
+    '<p style="margin:0.2rem 0;"><strong>' + t('imprOperator') + '</strong> Timo Damm<br>' +
+    'Butten 2<br>24107 Kiel<br><br>' +
+    '<strong>' + t('imprContact') + '</strong> <a href="mailto:info@pixcaelium.de">info@pixcaelium.de</a><br><br>' +
+    '<strong>' + t('imprResp') + '</strong> ' + t('imprRespName') + '</p>' +
+    '<p style="margin:0.6rem 0 0.2rem;">' + t('privacyNote') + '</p>' +
+    '<p style="margin:0.2rem 0 0;">' + t('imprNote') + '</p>';
+
+  // Auflösungs-Select
+  const resSel = document.getElementById('resSel');
+  const keepRes = resSel.value || '256';
+  resSel.innerHTML = '';
+  [128, 256, 512].forEach((v, i) => {
+    const o = document.createElement('option');
+    o.value = String(v); o.textContent = t('res')[i];
+    resSel.appendChild(o);
+  });
+  resSel.value = keepRes;
+
+  // Strategie-Select
+  const sel = document.getElementById('strategySel');
+  const keepStrat = sel.value || 'naive';
+  sel.innerHTML = '';
+  for (const st of t('strategies')) {
+    const o = document.createElement('option');
+    o.value = st.value; o.textContent = st.label;
+    sel.appendChild(o);
+  }
+  sel.value = keepStrat;
+  updateStrategyExpl();
+  updateTrainBtnLabel();
+  updateBankInfo();
+}
+
+function setLang(l) {
+  lang = l;
+  document.getElementById('lang-de').classList.toggle('active', l === 'de');
+  document.getElementById('lang-en').classList.toggle('active', l === 'en');
+  if (document.documentElement) document.documentElement.lang = (l === 'de' ? 'de' : 'en');
+  renderStaticTexts();
+  updateViewUI();
+  if (img512) updateAll();
+}
+document.getElementById('lang-de').addEventListener('click', () => setLang('de'));
+document.getElementById('lang-en').addEventListener('click', () => setLang('en'));
+
+// ============================================================
+// UI-Verdrahtung
+// ============================================================
+document.getElementById('uploadBtn').addEventListener('click', () =>
+  document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) {
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); fitImage(img); };
+    img.src = url;
+  }
+  e.target.value = '';
+});
+imgCanvas.addEventListener('dragover', e => e.preventDefault());
+imgCanvas.addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) {
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); fitImage(img); };
+    img.src = url;
+  }
+});
+document.getElementById('phantomBtn').addEventListener('click', loadPhantom);
+document.getElementById('clearMetalBtn').addEventListener('click', () => {
+  metal512.fill(0);
+  scheduleUpdate(true);
+});
+document.getElementById('resSel').addEventListener('change', e => {
+  P = +e.target.value;
+  dataBank = [];
+  updateBankInfo();
+  recomputeClean();
+  scheduleUpdate(true);
+});
+// Scanner-Konsole
+document.getElementById('kvpSlider').addEventListener('input', e => {
+  document.getElementById('kvpVal').textContent = e.target.value;
+  updateMonoLabel();
+  buildPoly(+e.target.value);
+  updateConsoleInfo();
+  scheduleUpdate(true);
+});
+document.getElementById('monoChk').addEventListener('change', e => {
+  monoE = e.target.checked;
+  scheduleUpdate(true);
+});
+document.getElementById('maSlider').addEventListener('input', e => {
+  document.getElementById('maVal').textContent = e.target.value;
+  updateConsoleInfo();
+  scheduleUpdate(true);
+});
+document.getElementById('msSlider').addEventListener('input', e => {
+  document.getElementById('msVal').textContent = e.target.value;
+  updateConsoleInfo();
+  scheduleUpdate(true);
+});
+document.getElementById('viewArtefactBtn').addEventListener('click', () => setView('artefact'));
+document.getElementById('viewCorrBtn').addEventListener('click', () => setView('corr'));
+document.getElementById('resetModelBtn').addEventListener('click', () => {
+  mlp = null; acts = null; deltas = null;
+  adamT = 0;
+  dataBank = [];
+  updateBankInfo();
+  viewMode = 'artefact';
+  updateTrainBtnLabel();
+  document.getElementById('trainStatus').textContent = t('resetBtnInvalidated');
+  scheduleUpdate(true);
+});
+document.getElementById('trainBtn').addEventListener('click', () => {
+  buildSamples();
+  if (samples.length) startTraining();
+  else document.getElementById('trainStatus').textContent = t('trainStatusNoMetal');
+});
+document.getElementById('stopBtn').addEventListener('click', () => { stopTraining = true; });
+document.getElementById('strategySel').addEventListener('change', updateStrategyExpl);
+
+// Start
+setLang('de');
+loadPhantom();
+setView('artefact');
+</script>
+</body>
+</html>
