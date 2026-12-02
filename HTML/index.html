@@ -971,6 +971,41 @@ function drawSample(strategy) {
   return { ds: curDS, smp: curDS.samples[(Math.random() * curDS.samples.length) | 0] };
 }
 
+// Live-Vorschau waehrend des Trainings: das MLP fuellt die geloeschten
+// Metallspuren im Sinogramm Schritt fuer Schritt auf, und die FBP zeigt
+// kontinuierlich das daraus resultierende Rekonstruktionsbild.
+let livePrevT = 0, liveFbpT = 0;
+
+function renderLivePreview(now) {
+  buildSamples();
+  if (!samples.length) return;
+  const corr = new Float32Array(sino);
+  const feat = new Float32Array(NFEAT);
+  const ds = curDataset();
+  let seBefore = 0, seAfter = 0, cnt = 0;
+  for (const s of samples) {
+    const i = s[0] * P + s[1];
+    const truth = cleanSino[i];
+    seBefore += (sino[i] - truth) * (sino[i] - truth);
+    sampleFeatures(ds, s, feat);
+    const y = mlpForward(feat) * sinoScale;
+    corr[i] = y;
+    seAfter += (y - truth) * (y - truth);
+    cnt++;
+  }
+  drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'));
+  if (now - liveFbpT > 400) {
+    liveFbpT = now;
+    const reconCorr = new Float32Array(P * P);
+    fbp(corr, P, reconCorr);
+    drawReconPanel(reconCorr, document.getElementById('reconCanvas'));
+  }
+  const rmseBefore = Math.sqrt(seBefore / Math.max(1, cnt)) / sinoScale;
+  const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
+  document.getElementById('reconStatus').textContent = tf('reconStatusCorr',
+    { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
+}
+
 function trainChunk() {
   if (stopTraining || epoch >= totalEpochs) { finishTraining(); return; }
   const t0 = performance.now();
@@ -999,6 +1034,8 @@ function trainChunk() {
   }
   document.getElementById('trainStatus').textContent =
     tf('trainProgress', { e: epoch, t: totalEpochs, l: lossEMA.toFixed(5), n: samples.length });
+  const now = performance.now();
+  if (now - livePrevT > 150) { livePrevT = now; renderLivePreview(now); }
   drawLoss();
   requestAnimationFrame(trainChunk);
 }
@@ -1052,6 +1089,13 @@ function startTraining() {
   stepsPerEpoch = Math.max(1, Math.ceil(samples.length / 32));
   document.getElementById('trainBtn').disabled = true;
   document.getElementById('stopBtn').disabled = false;
+  // Sofort auf die korrigierte Ansicht umschalten und ersten Stand zeigen:
+  // Vor dem ersten Lernschritt sind die geloeschten Spuren noch ungueltig
+  // (zufaellige MLP-Ausgabe), waehrend des Trainings fuellen sie sich sichtbar.
+  viewMode = 'corr';
+  updateViewUI();
+  livePrevT = 0; liveFbpT = 0;
+  renderLivePreview(performance.now());
   requestAnimationFrame(trainChunk);
 }
 
