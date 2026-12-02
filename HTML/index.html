@@ -94,11 +94,23 @@
   </div>
   <div class="panel">
     <h2 id="sinoTitle">2 · Sinogramm (rot = Metallspuren)</h2>
+    <div style="margin:2px 0 6px;">
+      <span class="seg" style="font-size:0.68rem;">
+        <button id="sinoViewA" class="active">Artefakte</button>
+        <button id="sinoViewC" disabled>Korrigiert</button>
+      </span>
+    </div>
     <canvas id="sinoCanvas" width="512" height="512"></canvas>
     <div class="status" id="sinoStatus">Vertikal: Projektionswinkel 0–179°, horizontal: Detektorposition.</div>
   </div>
   <div class="panel">
     <h2 id="reconTitle">3 · Rekonstruktion (FBP, mit Artefakten)</h2>
+    <div style="margin:2px 0 6px;">
+      <span class="seg" style="font-size:0.68rem;">
+        <button id="reconViewA" class="active">Artefakte</button>
+        <button id="reconViewC" disabled>Korrigiert</button>
+      </span>
+    </div>
     <canvas id="reconCanvas" width="512" height="512"></canvas>
     <div class="status" id="reconStatus">Metall erzeugt Streifen- und Schattenartefakte.</div>
   </div>
@@ -159,11 +171,12 @@ const L = {
     brushLbl: 'Pinsel', kvpLbl: 'Röhrenspannung', maLbl: 'Röhrenstrom', msLbl: 'Belichtungszeit',
     monoChk: 'MonoE ({v} keV)', clearMetal: 'Metall entfernen', viewLbl: 'Ansicht',
     viewArtefact: 'Metallartefakte', viewCorr: 'MLP-korrigiert',
+    panelViewA: 'Artefakte', panelViewC: 'Korrigiert',
     resetModel: 'MLP zurücksetzen',
     p1Title: '1 · Bild (hier Metall zeichnen)',
     imgStatus: 'Ziehen zum Zeichnen von Metall (orange). Bilder können auch hierher gezogen werden.',
     sinoTitleA: '2 · Sinogramm (rot = Metallspuren)',
-    sinoTitleC: '2 · Sinogramm (MLP-korrigiert, rot = gefüllte Spuren)',
+    sinoTitleC: '2 · Sinogramm (MLP-korrigiert, dünne rote Linie = Begrenzung der aufgefüllten Spuren)',
     sinoStatus: 'Vertikal: Projektionswinkel 0–179°, horizontal: Detektorposition. Polychromatisches Modell: 120-kVp-Spektrum, energieabhängige Schwächung von Gewebe und Metall — Strahlhärtung erzeugt die dunklen Auslöschungsbänder zwischen benachbarten Metallstücken (und Cupping im Weichteil). Quantenrauschen (Poisson-Statistik) ergibt sich aus der eingestellten mAs-Zahl; die MonoE-Checkbox bestrahlt monoenergetisch mit der am kVp-Slider eingestellten Energie — Strahlhärtung, Cupping und Auslöschungsbänder verschwinden.',
     reconTitleA: '3 · Rekonstruktion (FBP, mit Artefakten)',
     reconTitleC: '3 · Rekonstruktion (FBP nach MLP-Korrektur)',
@@ -220,11 +233,12 @@ const L = {
     brushLbl: 'Brush', kvpLbl: 'Tube voltage', maLbl: 'Tube current', msLbl: 'Exposure time',
     monoChk: 'MonoE ({v} keV)', clearMetal: 'Remove metal', viewLbl: 'View',
     viewArtefact: 'Metal artifacts', viewCorr: 'MLP-corrected',
+    panelViewA: 'Artifacts', panelViewC: 'Corrected',
     resetModel: 'Reset MLP',
     p1Title: '1 · Image (draw metal here)',
     imgStatus: 'Drag to draw metal (orange). Images can also be dropped here.',
     sinoTitleA: '2 · Sinogram (red = metal traces)',
-    sinoTitleC: '2 · Sinogram (MLP-corrected, red = filled traces)',
+    sinoTitleC: '2 · Sinogram (MLP-corrected, thin red line = boundary of the filled traces)',
     sinoStatus: 'Vertical: projection angle 0–179°, horizontal: detector position. Polychromatic model: 120-kVp spectrum with energy-dependent attenuation of tissue and metal — beam hardening produces the dark extinction bands between adjacent metal pieces (and cupping in soft tissue). Quantum noise (Poisson statistics) follows from the set mAs value; the MonoE checkbox irradiates monoenergetically at the energy set on the kVp slider — beam hardening, cupping and extinction bands disappear.',
     reconTitleA: '3 · Reconstruction (FBP, with artifacts)',
     reconTitleC: '3 · Reconstruction (FBP after MLP correction)',
@@ -664,7 +678,7 @@ function drawImagePanel() {
   imgCtx.putImageData(imgData, 0, 0);
 }
 
-function drawSinoPanel(s, mask, canvas) {
+function drawSinoPanel(s, mask, canvas, outline) {
   const n = P;
   const tmp = document.createElement('canvas');
   tmp.width = n; tmp.height = NANG;
@@ -673,8 +687,19 @@ function drawSinoPanel(s, mask, canvas) {
   const dd = td.data;
   for (let a = 0; a < NANG; a++) for (let j = 0; j < n; j++) {
     const i = a * n + j, p = i * 4;
-    if (mask && mask[i]) { dd[p] = 255; dd[p + 1] = 40; dd[p + 2] = 40; }
-    else {
+    if (mask && mask[i]) {
+      // Outline-Modus (korrigierte Ansicht): Innen die (aufgefuellte)
+      // Messung als Grauwert zeigen, nur die Begrenzung duenn rot markieren,
+      // damit man sieht, wo das MLP wie auffuellt.
+      const isEdge = outline &&
+        ((j > 0 && !mask[i - 1]) || (j < n - 1 && !mask[i + 1]) ||
+         (a > 0 && !mask[i - n]) || (a < NANG - 1 && !mask[i + n]));
+      if (!outline || isEdge) { dd[p] = 255; dd[p + 1] = 40; dd[p + 2] = 40; }
+      else {
+        const v = Math.max(0, Math.min(1, s[i] / (sinoScale * 1.15))) * 255;
+        dd[p] = v; dd[p + 1] = v; dd[p + 2] = v;
+      }
+    } else {
       const v = Math.max(0, Math.min(1, s[i] / (sinoScale * 1.15))) * 255;
       dd[p] = v; dd[p + 1] = v; dd[p + 2] = v;
     }
@@ -769,7 +794,7 @@ function scheduleUpdate(force) {
 const NFEAT = 17;
 let mlp = null, acts = null, deltas = null;
 let training = false, stopTraining = false;
-let viewMode = 'artefact';
+let sinoMode = 'artefact', reconMode = 'artefact';   // Ansicht je Panel
 
 // --- Continual-Learning-Zustand ---
 let imgVersion = 0;
@@ -993,7 +1018,7 @@ function renderLivePreview(now) {
     seAfter += (y - truth) * (y - truth);
     cnt++;
   }
-  drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'));
+  drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'), true);
   if (now - liveFbpT > 400) {
     liveFbpT = now;
     const reconCorr = new Float32Array(P * P);
@@ -1092,7 +1117,7 @@ function startTraining() {
   // Sofort auf die korrigierte Ansicht umschalten und ersten Stand zeigen:
   // Vor dem ersten Lernschritt sind die geloeschten Spuren noch ungueltig
   // (zufaellige MLP-Ausgabe), waehrend des Trainings fuellen sie sich sichtbar.
-  viewMode = 'corr';
+  sinoMode = 'corr'; reconMode = 'corr';
   updateViewUI();
   livePrevT = 0; liveFbpT = 0;
   renderLivePreview(performance.now());
@@ -1101,29 +1126,49 @@ function startTraining() {
 
 // ============================================================
 // Ansicht umschalten: Artefakte vs. MLP-korrigiert
+// Pro Panel (Sinogramm / Rekonstruktion) einzeln, plus globaler Master
 // ============================================================
 function updateViewUI() {
+  const both = (m) => sinoMode === m && reconMode === m;
   const bA = document.getElementById('viewArtefactBtn');
   const bC = document.getElementById('viewCorrBtn');
-  bA.classList.toggle('active', viewMode === 'artefact');
-  bC.classList.toggle('active', viewMode === 'corr');
+  bA.classList.toggle('active', both('artefact'));
+  bC.classList.toggle('active', both('corr'));
   bC.disabled = !mlp;
-  document.getElementById('sinoTitle').textContent = viewMode === 'corr'
+  const sA = document.getElementById('sinoViewA'), sC = document.getElementById('sinoViewC');
+  const rA = document.getElementById('reconViewA'), rC = document.getElementById('reconViewC');
+  sA.classList.toggle('active', sinoMode === 'artefact');
+  sC.classList.toggle('active', sinoMode === 'corr');
+  sC.disabled = !mlp;
+  rA.classList.toggle('active', reconMode === 'artefact');
+  rC.classList.toggle('active', reconMode === 'corr');
+  rC.disabled = !mlp;
+  document.getElementById('sinoTitle').textContent = sinoMode === 'corr'
     ? t('sinoTitleC') : t('sinoTitleA');
-  document.getElementById('reconTitle').textContent = viewMode === 'corr'
+  document.getElementById('reconTitle').textContent = reconMode === 'corr'
     ? t('reconTitleC') : t('reconTitleA');
 }
-function setView(mode) {
+function setView(mode) {                 // Master: beide Panel gemeinsam
+  setSinoView(mode);
+  setReconView(mode);
+}
+function setSinoView(mode) {
   if (mode === 'corr' && !mlp) return;
-  viewMode = mode;
+  sinoMode = mode;
   updateViewUI();
-  updateAll();
+  applyView();
+}
+function setReconView(mode) {
+  if (mode === 'corr' && !mlp) return;
+  reconMode = mode;
+  updateViewUI();
+  applyView();
 }
 
 function applyView() {
   updateViewUI();
   const reconStatus = document.getElementById('reconStatus');
-  if (viewMode !== 'corr') {
+  if (sinoMode !== 'corr' && reconMode !== 'corr') {
     reconStatus.textContent = t('reconStatusA');
     return;
   }
@@ -1149,10 +1194,13 @@ function applyView() {
   }
   const rmseBefore = Math.sqrt(seBefore / Math.max(1, cnt)) / sinoScale;
   const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
-  const reconCorr = new Float32Array(P * P);
-  fbp(corr, P, reconCorr);
-  drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'));
-  drawReconPanel(reconCorr, document.getElementById('reconCanvas'));
+  if (sinoMode === 'corr')
+    drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'), true);
+  if (reconMode === 'corr') {
+    const reconCorr = new Float32Array(P * P);
+    fbp(corr, P, reconCorr);
+    drawReconPanel(reconCorr, document.getElementById('reconCanvas'));
+  }
   reconStatus.textContent = tf('reconStatusCorr',
     { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
 }
@@ -1181,6 +1229,10 @@ function renderStaticTexts() {
   document.getElementById('viewLbl').textContent = t('viewLbl');
   document.getElementById('viewArtefactBtn').textContent = t('viewArtefact');
   document.getElementById('viewCorrBtn').textContent = t('viewCorr');
+  document.getElementById('sinoViewA').textContent = t('panelViewA');
+  document.getElementById('sinoViewC').textContent = t('panelViewC');
+  document.getElementById('reconViewA').textContent = t('panelViewA');
+  document.getElementById('reconViewC').textContent = t('panelViewC');
   document.getElementById('resetModelBtn').textContent = t('resetModel');
   document.getElementById('p1Title').textContent = t('p1Title');
   document.getElementById('imgStatus').textContent = t('imgStatus');
@@ -1306,12 +1358,16 @@ document.getElementById('msSlider').addEventListener('input', e => {
 });
 document.getElementById('viewArtefactBtn').addEventListener('click', () => setView('artefact'));
 document.getElementById('viewCorrBtn').addEventListener('click', () => setView('corr'));
+document.getElementById('sinoViewA').addEventListener('click', () => setSinoView('artefact'));
+document.getElementById('sinoViewC').addEventListener('click', () => setSinoView('corr'));
+document.getElementById('reconViewA').addEventListener('click', () => setReconView('artefact'));
+document.getElementById('reconViewC').addEventListener('click', () => setReconView('corr'));
 document.getElementById('resetModelBtn').addEventListener('click', () => {
   mlp = null; acts = null; deltas = null;
   adamT = 0;
   dataBank = [];
   updateBankInfo();
-  viewMode = 'artefact';
+  sinoMode = 'artefact'; reconMode = 'artefact';
   updateTrainBtnLabel();
   document.getElementById('trainStatus').textContent = t('resetBtnInvalidated');
   scheduleUpdate(true);
