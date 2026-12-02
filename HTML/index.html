@@ -109,6 +109,7 @@
       <span class="seg" style="font-size:0.68rem;">
         <button id="reconViewA" class="active">Artefakte</button>
         <button id="reconViewC" disabled>Korrigiert</button>
+        <button id="reconViewI" disabled>Bildraum</button>
       </span>
     </div>
     <canvas id="reconCanvas" width="512" height="512"></canvas>
@@ -120,6 +121,13 @@
   <div class="panel" id="trainPanel">
     <div>
       <h2 id="p4Title" style="font-size:0.8rem;color:#f1f5f9;font-weight:600;margin:0 0 8px;">4 · MLP-Training (Spuren auffüllen)</h2>
+      <div style="margin:0 0 8px;">
+        <span id="modelSelLbl" style="font-size:0.72rem;color:#94a3b8;">MLP wirkt im</span>
+        <span class="seg" style="font-size:0.68rem;">
+          <button id="modelSinoBtn" class="active">Sinogramm</button>
+          <button id="modelImgBtn">Bildraum</button>
+        </span>
+      </div>
       <label><span id="epochsLbl">Epochen</span> <input type="number" id="epochsInput" value="40" min="5" max="300" style="width:60px" /></label>
       <label><span id="hiddenLbl">Hidden</span> <input type="number" id="hiddenInput" value="64" min="8" max="256" style="width:60px" /></label>
       <label><span id="lrLbl">Lernrate</span> <input type="number" id="lrInput" value="0.003" min="0.0001" max="0.1" step="0.001" style="width:70px" /></label>
@@ -135,6 +143,7 @@
         <button id="stopBtn" disabled>Stop</button>
       </div>
       <div class="metric" id="trainStatus" style="margin-top:8px; max-width:280px;">Metall zeichnen, dann trainieren.</div>
+      <div class="expl" id="domainExpl" style="margin-top:8px;"></div>
     </div>
     <div>
       <canvas id="lossCanvas" width="300" height="90"></canvas>
@@ -172,6 +181,15 @@ const L = {
     monoChk: 'MonoE ({v} keV)', clearMetal: 'Metall entfernen', viewLbl: 'Ansicht',
     viewArtefact: 'Metallartefakte', viewCorr: 'MLP-korrigiert',
     panelViewA: 'Artefakte', panelViewC: 'Korrigiert',
+    panelViewI: 'Bildraum',
+    modelSelLbl: 'MLP wirkt im', modelSino: 'Sinogramm', modelImg: 'Bildraum',
+    reconTitleI: '3 · Rekonstruktion (Bildraum-MLP: direkt im Bild korrigiert)',
+    trainStatusNewImg: 'Bildraum-MLP wird trainiert (jedes Bildpixel ist ein Beispiel) …',
+    imgNoStrategy: '<b>Bildraum-MLP:</b> trainiert immer frisch auf dem aktuellen Bild; die Weitertrainier-Strategien gegen katastrophales Vergessen gelten nur für das Sinogramm-MLP und sind hier deaktiviert.',
+    trainStatusDoneImg: 'Bildraum-Training fertig · finaler Loss ≈ {l}',
+    trainProgressImg: 'Epoche {e}/{t} · Loss ≈ {l} · {n} Bildpixel',
+    reconStatusImg: 'Bildraum-MLP · RMSE im Bild: {b} → {a}',
+    domainExpl: '<b>Wie das MLP wirkt – zwei Wege:</b> <b>(a) Sinogramm-Raum:</b> Das Sinogramm ist die Rohmessung (Detektorposition × Winkel). Wo der Röntgenstrahl Metall trifft, kollabiert die Messung; diese Spuren werden gelöscht. Das MLP erhält für jedes gelöschte Spurpixel 17 Merkmale aus der intakten Nachbarschaft (Position, Winkel, Spurbreite, Randabstände, je 5 Werte links/rechts der Spur) und lernt den plausiblen Wert des sauberen Sinogramms vorherzusagen — supervised am Ground Truth ohne Metall. Nach dem Auffüllen rekonstruiert die FBP das Bild; die Artefakte verschwinden, weil ihre Ursache in der Messung behoben wurde. <b>(b) Bildraum:</b> Das zweite MLP arbeitet direkt im rekonstruierten, artefaktreichen Bild. Für jedes Pixel nimmt es 17 Merkmale aus einer lokalen Nachbarschaft (Pixelwert, Kreuz-Nachbarn r = 1, 2, 4, zwei Ringmittel, Metallmaske und Metallanteil im Umkreis, Position) und lernt den Wert des sauberen Bildes zuzuordnen (Ground Truth: FBP des sauberen Sinogramms). Nach dem Training überschreibt es jedes Pixel durch seine Vorhersage — Streifen und Schatten werden direkt im Bild geglättet, ohne dass das Sinogramm angefasst wird. Unterschied: (a) korrigiert die Messung, die Physik bleibt konsistent, und die Rekonstruktion wird durch die FBP selbst sauber; (b) korrigiert das Ergebnis, ist robuster gegen Modellfehler im Sinogramm, kann aber Feinstruktur wegglätten und weiß nicht, dass Metall dort lag — hier lernt es auch, die Metallschatten durch gewebeähnliche Werte zu ersetzen.',
     resetModel: 'MLP zurücksetzen',
     p1Title: '1 · Bild (hier Metall zeichnen)',
     imgStatus: 'Ziehen zum Zeichnen von Metall (orange). Bilder können auch hierher gezogen werden.',
@@ -234,6 +252,15 @@ const L = {
     monoChk: 'MonoE ({v} keV)', clearMetal: 'Remove metal', viewLbl: 'View',
     viewArtefact: 'Metal artifacts', viewCorr: 'MLP-corrected',
     panelViewA: 'Artifacts', panelViewC: 'Corrected',
+    panelViewI: 'Image domain',
+    modelSelLbl: 'MLP operates in', modelSino: 'sinogram', modelImg: 'image domain',
+    reconTitleI: '3 · Reconstruction (image-domain MLP: corrected directly in the image)',
+    trainStatusNewImg: 'Training the image-domain MLP (every pixel is one example) …',
+    imgNoStrategy: '<b>Image-domain MLP:</b> always trains fresh on the current image; the continual-learning strategies against catastrophic forgetting apply only to the sinogram MLP and are disabled here.',
+    trainStatusDoneImg: 'Image-domain training finished · final loss ≈ {l}',
+    trainProgressImg: 'Epoch {e}/{t} · loss ≈ {l} · {n} image pixels',
+    reconStatusImg: 'Image-domain MLP · RMSE in the image: {b} → {a}',
+    domainExpl: '<b>How the MLP works — two routes:</b> <b>(a) Sinogram domain:</b> The sinogram is the raw measurement (detector position × angle). Where the X-ray hits metal the measurement collapses; those traces are deleted. For every deleted trace pixel the MLP receives 17 features from the intact surroundings (position, angle, trace width, distances to the trace edges, 5 values left/right of the trace) and learns to predict the plausible value of the clean sinogram — supervised on the metal-free ground truth. After the inpainting, FBP reconstructs the image; artifacts vanish because their cause was fixed in the measurement. <b>(b) Image domain:</b> The second MLP operates directly on the reconstructed, artifact-laden image. For every pixel it takes 17 features from a local neighbourhood (pixel value, cross neighbours r = 1, 2, 4, two ring means, metal mask and metal fraction nearby, position) and learns to map to the clean image value (ground truth: FBP of the clean sinogram). After training it replaces every pixel with its prediction — streaks and shadows are smoothed directly in the image, without touching the sinogram. Difference: (a) corrects the measurement, keeping physics consistent, and the reconstruction becomes clean through FBP itself; (b) corrects the result, is more robust against modelling errors in the sinogram, but may smooth fine detail and never knew the metal was there — here it also learns to replace the metal shadows with tissue-like values.',
     resetModel: 'Reset MLP',
     p1Title: '1 · Image (draw metal here)',
     imgStatus: 'Drag to draw metal (orange). Images can also be dropped here.',
@@ -518,6 +545,7 @@ function recomputeClean() {
   for (let i = 0; i < cleanSino.length; i++) if (cleanSino[i] > sinoScale) sinoScale = cleanSino[i];
   const tmpRecon = new Float32Array(P * P);
   fbp(cleanSino, P, tmpRecon);
+  reconClean = tmpRecon;                 // Ground Truth im Bildraum
   reconScale = 1e-9;
   for (let i = 0; i < tmpRecon.length; i++) { const v = Math.abs(tmpRecon[i]); if (v > reconScale) reconScale = v; }
   regenerateNoise();
@@ -628,6 +656,7 @@ function computeMeasuredSino(projT, projM) {
 
 function updateAll() {
   const maskP = downsampleMask(metal512, P);
+  metalMaskP = maskP;
   let hasMetal = false;
   for (let i = 0; i < maskP.length; i++) if (maskP[i]) { hasMetal = true; break; }
 
@@ -796,6 +825,14 @@ let mlp = null, acts = null, deltas = null;
 let training = false, stopTraining = false;
 let sinoMode = 'artefact', reconMode = 'artefact';   // Ansicht je Panel
 
+// Bildraum-MLP: korrigiert die Artefakte direkt im rekonstruierten Bild
+// (statt im Sinogramm). Eigenes Modell, eigener Adam-Zustand.
+let mlpImg = null, actsImg = null, deltasImg = null, adamTImg = 0;
+let trainTarget = 'sino';        // 'sino' | 'img': welches MLP trainiert wird
+let reconClean = null;            // FBP des sauberen Sinogramms (Ground Truth Bildraum)
+let reconImgCorr = null;         // Bildraum-korrigierte Rekonstruktion
+let metalMaskP = null;            // Metallmaske in Verarbeitungsauflösung
+
 // --- Continual-Learning-Zustand ---
 let imgVersion = 0;
 let dataBank = [];
@@ -961,6 +998,84 @@ function sampleFeatures(ds, smp, out) {
 }
 
 // ============================================================
+// Bildraum-MLP: Artefakte direkt im rekonstruierten Bild korrigieren
+// ============================================================
+// Die globalen mlp/acts/deltas/adamT werden zwischen dem Sinogramm-Modell
+// und dem Bildraum-Modell getauscht, damit Forward/Backward/Adam identisch
+// wiederverwendet werden koennen.
+let imgModelActive = false;
+function useImgModel(on) {
+  if (on === imgModelActive) return;
+  imgModelActive = on;
+  [mlp, mlpImg] = [mlpImg, mlp];
+  [acts, actsImg] = [actsImg, acts];
+  [deltas, deltasImg] = [deltasImg, deltas];
+  [adamT, adamTImg] = [adamTImg, adamT];
+}
+
+// 17 Features pro Bildpixel: eigener Wert + Nachbarschaft (Kreuz r=1,2),
+// zwei Ringmittel (r<=4, r<=8), Metallmaske am Pixel, Metallanteil im
+// Umkreis r<=4, Position – alles auf reconScale normiert.
+function imgFeatures(x, y, out) {
+  const n = P, c = (n - 1) / 2, sc = reconScale;
+  const g = (xx, yy) => {
+    xx = xx < 0 ? 0 : (xx > n - 1 ? n - 1 : xx);
+    yy = yy < 0 ? 0 : (yy > n - 1 ? n - 1 : yy);
+    return recon[yy * n + xx] / sc;
+  };
+  out[0] = g(x, y);
+  out[1] = g(x + 1, y); out[2] = g(x - 1, y);
+  out[3] = g(x, y + 1); out[4] = g(x, y - 1);
+  out[5] = g(x + 2, y); out[6] = g(x - 2, y);
+  out[7] = g(x, y + 2); out[8] = g(x, y - 2);
+  let s4 = 0, c4 = 0, s8 = 0, c8 = 0, m4 = 0;
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const xx = Math.max(0, Math.min(n - 1, x + dx)), yy = Math.max(0, Math.min(n - 1, y + dy));
+    const r2 = dx * dx + dy * dy, v = recon[yy * n + xx];
+    if (r2 <= 16) { s4 += v; c4++; if (metalMaskP[yy * n + xx]) m4++; }
+    if (r2 <= 64) { s8 += v; c8++; }
+  }
+  out[9] = (s4 / Math.max(1, c4)) / sc;
+  out[10] = (s8 / Math.max(1, c8)) / sc;
+  out[11] = metalMaskP[y * n + x] ? 1 : 0;
+  out[12] = m4 / Math.max(1, c4);
+  out[13] = (x - c) / c;
+  out[14] = (y - c) / c;
+  out[15] = g(x + 4, y);
+  out[16] = g(x, y + 4);
+}
+
+// Wendet das Bildraum-MLP auf das komplette rekonstruierte Bild an.
+function applyImageModel() {
+  const wasActive = imgModelActive;
+  if (!wasActive) useImgModel(true);
+  const feat = new Float32Array(NFEAT);
+  const n = P;
+  const outp = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    imgFeatures(x, y, feat);
+    outp[y * n + x] = mlpForward(feat) * reconScale;
+  }
+  if (!wasActive) useImgModel(false);
+  reconImgCorr = outp;
+  return outp;
+}
+
+function imageRmseText() {
+  const n = P;
+  let seB = 0, seA = 0, cnt = 0;
+  for (let y = 0; y < n * n; y++) {
+    if (metalMaskP && metalMaskP[y]) continue;      // Metallkerne auslassen
+    const truth = reconClean[y];
+    const dvB = recon[y] - truth, dvA = reconImgCorr[y] - truth;
+    seB += dvB * dvB; seA += dvA * dvA; cnt++;
+  }
+  const norm = reconScale * Math.sqrt(Math.max(1, cnt));
+  return tf('reconStatusImg',
+    { b: (Math.sqrt(seB) / norm).toFixed(3), a: (Math.sqrt(seA) / norm).toFixed(3) });
+}
+
+// ============================================================
 // Training (in Chunks, UI bleibt flüssig)
 // ============================================================
 const lossHist = [];
@@ -1027,11 +1142,14 @@ function renderLivePreview(now) {
   }
   const rmseBefore = Math.sqrt(seBefore / Math.max(1, cnt)) / sinoScale;
   const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
-  document.getElementById('reconStatus').textContent = tf('reconStatusCorr',
+  const liveTxt = tf('reconStatusCorr',
     { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
+  document.getElementById('sinoStatus').textContent = liveTxt;
+  document.getElementById('reconStatus').textContent = liveTxt;
 }
 
 function trainChunk() {
+  if (trainTarget === 'img') { trainChunkImg(); return; }
   if (stopTraining || epoch >= totalEpochs) { finishTraining(); return; }
   const t0 = performance.now();
   const strategy = document.getElementById('strategySel').value;
@@ -1071,20 +1189,98 @@ function finishTraining() {
   Wold = null;
   document.getElementById('trainBtn').disabled = false;
   document.getElementById('stopBtn').disabled = true;
+  const wasImg = trainTarget === 'img';
   if (stopTraining) {
     document.getElementById('trainStatus').textContent = t('trainStatusAborted');
     stopTraining = false;
+    updateTrainBtnLabel();
+    updateViewUI();
     return;
   }
-  document.getElementById('trainStatus').textContent =
-    tf('trainStatusDone', { l: lossEMA.toFixed(5) });
+  if (wasImg) {
+    document.getElementById('trainStatus').textContent =
+      tf('trainStatusDoneImg', { l: lossEMA.toFixed(5) });
+    applyImageModel();
+    setReconView('imgcorr');
+  } else {
+    document.getElementById('trainStatus').textContent =
+      tf('trainStatusDone', { l: lossEMA.toFixed(5) });
+    setView('corr');
+  }
   updateTrainBtnLabel();
-  setView('corr');
+}
+
+// Bildraum-Training: jedes Bildpixel ist ein Beispiel (Eingabe: 17er-
+// Nachbarschafts-Feature des artefaktreichen Bildes, Ziel: sauberes Bild).
+function trainChunkImg() {
+  if (stopTraining || epoch >= totalEpochs) { finishTraining(); return; }
+  useImgModel(true);               // Bild-MLP in den globalen Kontext laden
+  const t0 = performance.now();
+  let lr = +document.getElementById('lrInput').value;
+  const feat = new Float32Array(NFEAT);
+  const BATCH = 32;
+  const n2 = P * P;
+  while (performance.now() - t0 < 40 && epoch < totalEpochs) {
+    let loss = 0;
+    for (let b = 0; b < BATCH; b++) {
+      const i = (Math.random() * n2) | 0;
+      const y0 = (i / P) | 0, x0 = i - y0 * P;
+      imgFeatures(x0, y0, feat);
+      const y = mlpForward(feat);
+      const target = reconClean[i] / reconScale;
+      loss += (y - target) * (y - target);
+      mlpBackward(target);
+    }
+    adamStep(lr, BATCH);
+    loss /= BATCH;
+    lossEMA = lossEMA === null ? loss : 0.05 * loss + 0.95 * lossEMA;
+    if (stepInEpoch % 10 === 0) lossHist.push(lossEMA);
+    stepInEpoch++;
+    if (stepInEpoch >= stepsPerEpoch) { stepInEpoch = 0; epoch++; }
+  }
+  document.getElementById('trainStatus').textContent =
+    tf('trainProgressImg', { e: epoch, t: totalEpochs, l: lossEMA.toFixed(5), n: n2 });
+  const now = performance.now();
+  if (now - liveFbpT > 800) {           // Bildraum-Anwendung ist teuer: seltener
+    liveFbpT = now;
+    applyImageModel();
+    drawReconPanel(reconImgCorr, document.getElementById('reconCanvas'));
+    document.getElementById('reconStatus').textContent = imageRmseText();
+  }
+  drawLoss();
+  useImgModel(false);              // Kontext freigeben (Sinogramm-MLP unberuehrt)
+  requestAnimationFrame(trainChunk);
 }
 
 function startTraining() {
   training = true; stopTraining = false;
   const strategy = document.getElementById('strategySel').value;
+  const isImg = trainTarget === 'img';
+  lossEMA = null;
+  totalEpochs = Math.max(1, Math.min(300, +document.getElementById('epochsInput').value | 0));
+  epoch = 0; stepInEpoch = 0;
+
+  if (isImg) {
+    // Bildraum-MLP: immer frisch auf dem aktuellen Bild trainieren
+    lossHist.length = 0;
+    useImgModel(true);
+    makeMLP(+document.getElementById('hiddenInput').value);
+    useImgModel(false);
+    adamTImg = 0;
+    document.getElementById('trainStatus').textContent = t('trainStatusNewImg');
+    frozenHidden = false; Wold = null;
+    stepsPerEpoch = Math.max(1, Math.ceil(P * P / 32));
+    document.getElementById('trainBtn').disabled = true;
+    document.getElementById('stopBtn').disabled = false;
+    reconMode = 'imgcorr';
+    updateViewUI();
+    applyImageModel();                   // erster (noch zufaelliger) Stand
+    drawReconPanel(reconImgCorr, document.getElementById('reconCanvas'));
+    document.getElementById('reconStatus').textContent = imageRmseText();
+    requestAnimationFrame(trainChunk);
+    return;
+  }
+
   const fresh = !mlp;
   const snap = snapshotDataset();
   const idx = dataBank.findIndex(d => d.ver === imgVersion);
@@ -1108,9 +1304,6 @@ function startTraining() {
     ? mlp.layers.map(Ly => new Float32Array(Ly.W))
     : null;
 
-  lossEMA = null;
-  totalEpochs = Math.max(1, Math.min(300, +document.getElementById('epochsInput').value | 0));
-  epoch = 0; stepInEpoch = 0;
   stepsPerEpoch = Math.max(1, Math.ceil(samples.length / 32));
   document.getElementById('trainBtn').disabled = true;
   document.getElementById('stopBtn').disabled = false;
@@ -1128,6 +1321,24 @@ function startTraining() {
 // Ansicht umschalten: Artefakte vs. MLP-korrigiert
 // Pro Panel (Sinogramm / Rekonstruktion) einzeln, plus globaler Master
 // ============================================================
+function updateModelSelUI() {
+  document.getElementById('modelSinoBtn').classList.toggle('active', trainTarget === 'sino');
+  document.getElementById('modelImgBtn').classList.toggle('active', trainTarget === 'img');
+  const sel = document.getElementById('strategySel');
+  sel.disabled = trainTarget === 'img';
+  // Bildraum-MLP: Strategie-Erklaerung ausblenden (trainiert immer frisch)
+  if (trainTarget === 'img') {
+    document.getElementById('strategyExpl').innerHTML = t('imgNoStrategy');
+  } else {
+    updateStrategyExpl();
+  }
+}
+function setTrainTarget(tg) {
+  if (training) return;
+  trainTarget = tg;
+  updateModelSelUI();
+  document.getElementById('trainBtn').textContent = t('trainBtnNew');
+}
 function updateViewUI() {
   const both = (m) => sinoMode === m && reconMode === m;
   const bA = document.getElementById('viewArtefactBtn');
@@ -1137,16 +1348,20 @@ function updateViewUI() {
   bC.disabled = !mlp;
   const sA = document.getElementById('sinoViewA'), sC = document.getElementById('sinoViewC');
   const rA = document.getElementById('reconViewA'), rC = document.getElementById('reconViewC');
+  const rI = document.getElementById('reconViewI');
   sA.classList.toggle('active', sinoMode === 'artefact');
   sC.classList.toggle('active', sinoMode === 'corr');
   sC.disabled = !mlp;
   rA.classList.toggle('active', reconMode === 'artefact');
   rC.classList.toggle('active', reconMode === 'corr');
+  rI.classList.toggle('active', reconMode === 'imgcorr');
   rC.disabled = !mlp;
+  rI.disabled = !mlpImg;
   document.getElementById('sinoTitle').textContent = sinoMode === 'corr'
     ? t('sinoTitleC') : t('sinoTitleA');
-  document.getElementById('reconTitle').textContent = reconMode === 'corr'
-    ? t('reconTitleC') : t('reconTitleA');
+  document.getElementById('reconTitle').textContent =
+    reconMode === 'corr' ? t('reconTitleC') :
+    reconMode === 'imgcorr' ? t('reconTitleI') : t('reconTitleA');
 }
 function setView(mode) {                 // Master: beide Panel gemeinsam
   setSinoView(mode);
@@ -1160,6 +1375,7 @@ function setSinoView(mode) {
 }
 function setReconView(mode) {
   if (mode === 'corr' && !mlp) return;
+  if (mode === 'imgcorr' && !mlpImg) return;
   reconMode = mode;
   updateViewUI();
   applyView();
@@ -1168,16 +1384,50 @@ function setReconView(mode) {
 function applyView() {
   updateViewUI();
   const reconStatus = document.getElementById('reconStatus');
-  if (sinoMode !== 'corr' && reconMode !== 'corr') {
-    reconStatus.textContent = t('reconStatusA');
+  // Beide Panels immer vollstaendig zeichnen (auch zurueck zur Artefakt-Ansicht)
+  const drawSinoArtefact = () =>
+    drawSinoPanel(sino, traceMask, document.getElementById('sinoCanvas'));
+  const drawReconArtefact = () =>
+    drawReconPanel(recon, document.getElementById('reconCanvas'));
+
+  if (reconMode === 'imgcorr') {
+    // Bildraum-MLP: direkt im rekonstruierten Bild korrigieren
+    if (sinoMode === 'corr' && mlp) drawSinoCorrected();
+    else { drawSinoArtefact(); document.getElementById('sinoStatus').textContent = t('sinoStatus'); }
+    if (!mlpImg) { drawReconArtefact(); reconStatus.textContent = t('reconStatusA'); }
+    else {
+      applyImageModel();
+      drawReconPanel(reconImgCorr, document.getElementById('reconCanvas'));
+      reconStatus.textContent = imageRmseText();
+    }
     return;
   }
-  if (!mlp) return;
+
+  if (sinoMode === 'corr' || reconMode === 'corr') {
+    const traceTxt = (mlp) ? drawSinoCorrected() : null;
+    if (!traceTxt) {
+      if (sinoMode === 'corr') drawSinoArtefact();
+      if (reconMode === 'corr') drawReconArtefact();
+      reconStatus.textContent = t('reconStatusA');
+      return;
+    }
+    if (sinoMode !== 'corr') { drawSinoArtefact(); document.getElementById('sinoStatus').textContent = t('sinoStatus'); }
+    if (reconMode !== 'corr') { drawReconArtefact(); reconStatus.textContent = t('reconStatusA'); }
+    else reconStatus.textContent = traceTxt;
+    return;
+  }
+  drawSinoArtefact();
+  drawReconArtefact();
+  reconStatus.textContent = t('reconStatusA');
+}
+
+// Korrigiertes Sinogramm (Sinogramm-MLP) berechnen und zeichnen;
+// liefert null, wenn keine Metallspuren vorhanden sind, sonst die
+// Statuszeile mit dem Spuren-RMSE (vorher -> nachher).
+let corrSinoCache = null;
+function drawSinoCorrected() {
   buildSamples();
-  if (!samples.length) {
-    reconStatus.textContent = t('reconStatusNoMetal');
-    return;
-  }
+  if (!samples.length) { document.getElementById('reconStatus').textContent = t('reconStatusNoMetal'); return null; }
   const corr = new Float32Array(sino);
   const feat = new Float32Array(NFEAT);
   const ds = curDataset();
@@ -1192,17 +1442,19 @@ function applyView() {
     seAfter += (y - truth) * (y - truth);
     cnt++;
   }
-  const rmseBefore = Math.sqrt(seBefore / Math.max(1, cnt)) / sinoScale;
-  const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
-  if (sinoMode === 'corr')
-    drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'), true);
+  drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'), true);
+  const traceTxt = tf('reconStatusCorr',
+    { b: (Math.sqrt(seBefore / Math.max(1, cnt)) / sinoScale).toFixed(3),
+      a: (Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale).toFixed(3) });
+  document.getElementById('sinoStatus').textContent = traceTxt;
   if (reconMode === 'corr') {
     const reconCorr = new Float32Array(P * P);
     fbp(corr, P, reconCorr);
+    corrSinoCache = corr;
     drawReconPanel(reconCorr, document.getElementById('reconCanvas'));
+    document.getElementById('reconStatus').textContent = traceTxt;
   }
-  reconStatus.textContent = tf('reconStatusCorr',
-    { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
+  return traceTxt;
 }
 
 function updateTrainBtnLabel() {
@@ -1233,6 +1485,12 @@ function renderStaticTexts() {
   document.getElementById('sinoViewC').textContent = t('panelViewC');
   document.getElementById('reconViewA').textContent = t('panelViewA');
   document.getElementById('reconViewC').textContent = t('panelViewC');
+  document.getElementById('reconViewI').textContent = t('panelViewI');
+  document.getElementById('modelSelLbl').textContent = t('modelSelLbl');
+  document.getElementById('modelSinoBtn').textContent = t('modelSino');
+  document.getElementById('modelImgBtn').textContent = t('modelImg');
+  document.getElementById('domainExpl').innerHTML = t('domainExpl');
+  updateModelSelUI();
   document.getElementById('resetModelBtn').textContent = t('resetModel');
   document.getElementById('p1Title').textContent = t('p1Title');
   document.getElementById('imgStatus').textContent = t('imgStatus');
@@ -1362,9 +1620,15 @@ document.getElementById('sinoViewA').addEventListener('click', () => setSinoView
 document.getElementById('sinoViewC').addEventListener('click', () => setSinoView('corr'));
 document.getElementById('reconViewA').addEventListener('click', () => setReconView('artefact'));
 document.getElementById('reconViewC').addEventListener('click', () => setReconView('corr'));
+document.getElementById('reconViewI').addEventListener('click', () => setReconView('imgcorr'));
+document.getElementById('modelSinoBtn').addEventListener('click', () => setTrainTarget('sino'));
+document.getElementById('modelImgBtn').addEventListener('click', () => setTrainTarget('img'));
 document.getElementById('resetModelBtn').addEventListener('click', () => {
   mlp = null; acts = null; deltas = null;
   adamT = 0;
+  useImgModel(false);
+  mlpImg = null; actsImg = null; deltasImg = null; adamTImg = 0;
+  reconImgCorr = null;
   dataBank = [];
   updateBankInfo();
   sinoMode = 'artefact'; reconMode = 'artefact';
