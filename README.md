@@ -2,7 +2,7 @@
 
 **Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
 
-Version: **v0.1.4** (Pre-Release)
+Version: **v0.1.5** (Pre-Release)
 
 Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
 
@@ -142,6 +142,7 @@ Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: 
 
 ## Changelog
 
+- **v0.1.5** — HTML: Live-Vorschau während des Trainings respektiert jetzt die Panel-Umschalter („Artefakte" zeigt die originale rote Vollmaske, auch mitten im Training; die dünne Begrenzungslinie erscheint nur in der korrigierten Ansicht).
 - **v0.1.4** — HTML: Bugfix der Ansichts-Umschalter (Wechsel zurück zur Artefakt-Ansicht zeichnete nicht neu) und neues **Bildraum-MLP**: Über „MLP wirkt im: Sinogramm | Bildraum" wählbar; es lernt für jedes Pixel aus 17 Nachbarschafts-Merkmalen des artefaktreichen Bildes den Wert des sauberen Bildes zuzuordnen und korrigiert die Artefakte direkt im rekonstruierten Bild. Panel 3 hat jetzt drei Ansichten (Artefakte | Korrigiert | Bildraum), die Statuszeilen sind pro Panel getrennt (Spuren-RMSE unter dem Sinogramm, Bild-RMSE unter der Rekonstruktion). Erklärungsfeld „Wie das MLP wirkt" dokumentiert beide Wege (Sinogramm-Inpainting vs. direkte Bildkorrektur). Continual-Learning-Strategien gelten weiterhin nur für das Sinogramm-MLP.
 - **v0.1.3** — HTML: Getrennte Ansichts-Umschalter für Sinogramm und Rekonstruktion (je „Artefakte"/„Korrigiert", der bisherige globale Umschalter bleibt als Master). In der korrigierten Sinogramm-Ansicht wird der auffgefüllte Bereich nicht mehr komplett rot überdeckt, sondern nur noch durch eine dünne rote Begrenzungslinie markiert — die MLP-Ausgabe wird innerhalb der Spuren sichtbar, sodass man beim Training sieht, wie und wo die Werte sich annähern.
 - **v0.1.2** — HTML: Live-Visualisierung während des MLP-Trainings. Das MLP wirkt im Sinogramm-Raum; während des Trainings wird jetzt alle ~150 ms das aktuell korrigierte Sinogramm (sichtbares Auffüllen der gelöschten Metallspuren) und alle ~400 ms die FBP des aktuellen Stands gezeichnet, inkl. live fallendem RMSE in den Spuren. Die Ansicht schaltet beim Trainingsstart automatisch auf „MLP-korrigiert".

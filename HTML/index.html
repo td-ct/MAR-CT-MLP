@@ -1133,8 +1133,9 @@ function renderLivePreview(now) {
     seAfter += (y - truth) * (y - truth);
     cnt++;
   }
-  drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'), true);
-  if (now - liveFbpT > 400) {
+  if (sinoMode === 'corr')                 // Panel-Modus respektieren: der
+    drawSinoPanel(corr, traceMask, document.getElementById('sinoCanvas'), true);
+  if (reconMode === 'corr' && now - liveFbpT > 400) {
     liveFbpT = now;
     const reconCorr = new Float32Array(P * P);
     fbp(corr, P, reconCorr);
@@ -1144,8 +1145,8 @@ function renderLivePreview(now) {
   const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
   const liveTxt = tf('reconStatusCorr',
     { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
-  document.getElementById('sinoStatus').textContent = liveTxt;
-  document.getElementById('reconStatus').textContent = liveTxt;
+  if (sinoMode === 'corr') document.getElementById('sinoStatus').textContent = liveTxt;
+  if (reconMode === 'corr') document.getElementById('reconStatus').textContent = liveTxt;
 }
 
 function trainChunk() {
