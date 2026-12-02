@@ -2,7 +2,7 @@
 
 **Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
 
-Version: **v0.1.0** (Pre-Release)
+Version: **v0.1.1** (Pre-Release)
 
 Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
 
@@ -142,6 +142,7 @@ Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: 
 
 ## Changelog
 
+- **v0.1.1** — Neue C++-Grundversion im Ordner `cpp/`: eigenständige Kommandozeilen-Simulation (C++17, keine Abhängigkeiten) mit polychromatischer Vorwärtsprojektion, Poisson-Rauschen und eigener FBP; Ausgabe als PGM. Verifizierte Kennwerte im `cpp/README.md`. Struktur jetzt: `HTML/` (Browser-Simulation) + `cpp/` (Konsolen-Referenz, Andockstelle für Geant4/ASTRA).
 - **v0.1.0** — Erste Version: Radon/FBP-Pipeline, polychromatisches Modell mit Strahlhärtung und Photon Starvation, Quantenrauschen emergent aus mA/ms, Scanner-Konsole (kVp 70–150, MonoE, CTDIvol-Schätzung), Metall-Zeichenwerkzeug, MLP-Spurinterpolation, 6 Continual-Learning-Strategien mit Datensatz-Datenbank, DE/EN, Disclaimer & Impressum.
 
 ---
