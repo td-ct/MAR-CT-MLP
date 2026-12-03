@@ -240,7 +240,7 @@ const L = {
     domainExpl: '<b>How it works in the sinogram domain:</b> The sinogram is the raw measurement (detector position × angle). Where the X-ray hits metal the measurement collapses; those traces are deleted (thin green outline in the sinogram above). For every deleted trace pixel the MLP receives 17 features from the intact surroundings (position, angle, trace width, distances to the trace edges, 5 values left/right of the trace) and learns to predict the plausible value of the clean sinogram, supervised on the metal-free ground truth. After the inpainting, FBP reconstructs the image; the artifacts vanish because their cause was fixed in the measurement. The correction stays physically consistent, and the trained MLP can be continued on other images with the continual-learning strategies.',
     resetModel: 'MLP zurücksetzen',
     p1Title: '1 · Bild (hier Metall zeichnen)',
-    imgStatus: 'Pick a metal above, then drag on the image to draw it (orange). Images can also be dropped here.',
+    imgStatus: 'Oben das Metall auswählen, dann auf dem Bild ziehen zum Einzeichnen — jedes Metall erscheint in seiner eigenen Farbe (Farbcodierung wie im Sinogramm). Bilder können auch hierher gezogen werden.',
     sinoTitleA: '2 · Sinogramm (rot = Metallspuren)',
     sinoTitleC: '2 · Sinogramm (MLP-korrigiert, dünne rote Linie = Begrenzung der aufgefüllten Spuren)',
     sinoStatus: 'Vertikal: Projektionswinkel 0–179°, horizontal: Detektorposition. Polychromatisches Modell: 120-kVp-Spektrum, energieabhängige Schwächung von Gewebe und Metall — Strahlhärtung erzeugt die dunklen Auslöschungsbänder zwischen benachbarten Metallstücken (und Cupping im Weichteil). Quantenrauschen (Poisson-Statistik) ergibt sich aus der eingestellten mAs-Zahl; die MonoE-Checkbox bestrahlt monoenergetisch mit der am kVp-Slider eingestellten Energie — Strahlhärtung, Cupping und Auslöschungsbänder verschwinden. Die Umrisslinien der Spuren sind farbcodiert nach Metallart: grün = Aluminium, gelbgrün = Titan, gelb = Stahl, orange = Kobalt-Chrom, rot = Kupfer, lila = Gold.',
@@ -334,7 +334,7 @@ const L = {
     domainExpl: '<b>How it works in the sinogram domain:</b> The sinogram is the raw measurement (detector position × angle). Where the X-ray hits metal the measurement collapses; those traces are deleted (thin green outline in the sinogram above). For every deleted trace pixel the MLP receives 17 features from the intact surroundings (position, angle, trace width, distances to the trace edges, 5 values left/right of the trace) and learns to predict the plausible value of the clean sinogram, supervised on the metal-free ground truth. After the inpainting, FBP reconstructs the image; the artifacts vanish because their cause was fixed in the measurement. The correction stays physically consistent, and the trained MLP can be continued on other images with the continual-learning strategies.',
     resetModel: 'Reset MLP',
     p1Title: '1 · Image (draw metal here)',
-    imgStatus: 'Pick a metal above, then drag on the image to draw it (orange). Images can also be dropped here.',
+    imgStatus: 'Pick a metal above, then drag on the image to draw it — each metal appears in its own color (same color code as in the sinograms). Images can also be dropped here.',
     sinoTitleA: '2 · Sinogram (red = metal traces)',
     sinoTitleC: '2 · Sinogram (MLP-corrected, thin red line = boundary of the filled traces)',
     sinoStatus: 'Vertical: projection angle 0–179°, horizontal: detector position. Polychromatic model: 120-kVp spectrum with energy-dependent attenuation of tissue and metal — beam hardening produces the dark extinction bands between adjacent metal pieces (and cupping in soft tissue). Quantum noise (Poisson statistics) follows from the set mAs value; the MonoE checkbox irradiates monoenergetically at the energy set on the kVp slider — beam hardening, cupping and extinction bands disappear. The trace outlines are color-coded by metal: green = aluminium, yellow-green = titanium, yellow = steel, orange = cobalt-chromium, red = copper, purple = gold.',
@@ -949,11 +949,12 @@ const imgData = imgCtx.createImageData(DISP, DISP);
 function drawImagePanel() {
   const d = imgData.data;
   for (let i = 0; i < DISP * DISP; i++) {
-    const m = metal512[i] > 0.5;
     const v = Math.max(0, Math.min(1, img512[i])) * 255;
     const p = i * 4;
-    if (m) { d[p] = 255; d[p + 1] = 140; d[p + 2] = 0; }
-    else { d[p] = v; d[p + 1] = v; d[p + 2] = v; }
+    if (metal512[i] > 0.5) {          // jedes Metall in seiner Spurfarbe
+      const col = METAL_COLORS[metalType512[i]] || [255, 140, 0];
+      d[p] = col[0]; d[p + 1] = col[1]; d[p + 2] = col[2];
+    } else { d[p] = v; d[p + 1] = v; d[p + 2] = v; }
     d[p + 3] = 255;
   }
   imgCtx.putImageData(imgData, 0, 0);
@@ -1956,6 +1957,13 @@ function applyTrainLayout() {
   // und das Panel bleibt in der mobilen Ansicht unsichtbar.
   sp.classList.toggle('off', narrow && trainTab !== 's');
   ip.classList.toggle('off', narrow && trainTab !== 'i');
+  // Zwei-Spalten-Layout auf Desktop zusaetzlich per Inline-Style erzwungen,
+  // damit es unabhaengig von der CSS-Kaskade garantiert greift:
+  const wrap = document.getElementById('trainWrap');
+  wrap.style.display = narrow ? '' : 'flex';
+  wrap.style.flexWrap = narrow ? '' : 'wrap';
+  wrap.style.gap = narrow ? '' : '16px';
+  wrap.style.alignItems = narrow ? '' : 'flex-start';
   if (narrow) {
     sp.style.display = trainTab === 's' ? '' : 'none';
     ip.style.display = trainTab === 'i' ? '' : 'none';

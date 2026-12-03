@@ -2,7 +2,7 @@
 
 **Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
 
-Version: **v0.1.9** (Pre-Release)
+Version: **v0.1.10** (Pre-Release)
 
 Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
 
@@ -144,6 +144,7 @@ Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: 
 
 ## Changelog
 
+- **v0.1.10** — HTML: Eingemalte Metalle erscheinen jetzt auch im Bildpanel in ihrer jeweiligen Metallfarbe (gleiche Farbcodierung wie die Spur-Umrisslinien). Desktop-Zwei-Spalten-Layout der Trainingsbereiche zusätzlich per Inline-Style erzwungen (unabhängig von der CSS-Kaskade).
 - **v0.1.9** — HTML: Bugfix Mobile-Reiter. Das Bildraum-Panel trug noch die CSS-Klasse `off`; das leere Inline-Style verlor gegen die Regel `.panel.off { display:none }`, sodass in der mobilen Ansicht nach dem Tap keines der Trainings-Bedienfelder mehr öffnete. Die 'off'-Klasse wird jetzt beim Layout-Wechsel mitgeführt (zusammen mit dem Inline-display), getestet per CSS-Simulation in beide Richtungen.
 - **v0.1.8** — HTML: Spur-Umrisslinien jetzt in der Farbe des jeweiligen Metalls in ALLEN Sinogrammen (statt der alten Rot/Grün/Blau-Codierung): grün = Aluminium (am besten durchdringbar), gelbgrün = Titan, gelb = Stahl, orange = Kobalt-Chrom, rot = Kupfer, lila = Gold (stärkste Schwächung). Mehrere Metalle im selben Bild zeigen ihre Spuren in ihren jeweiligen Farben, auch im Zoom-Pop-up. Mobile-Reiter robuster gemacht: Umschalten jetzt JS-gesteuert über matchMedia + Inline-display (statt reiner CSS-Klasse), Tab-Leiste wird auf Mobil zuverlässig sichtbar und die Panels schalten garantiert um; Farblegende im Status unter dem Mess-Sinogramm.
 - **v0.1.7** — HTML: Metallspuren-Masken in den Sinogrammen sind jetzt sehr dünne halbtransparente Umrisslinien statt Vollflächen, in drei Farben: rot (Messung, Panel 2), grün (Sinogramm-MLP) und blau (Rückprojektion des Bildraum-MLP) — die Daten scheinen überall durch. Neue Metall-Auswahl (Titan, Stahl, Kobalt-Chrom, Gold, Kupfer, Aluminium): jedes Metall hat eigene Schwächungs-Parameter (μ, Photo-/Compton-Anteil), verschiedene Metalle im selben Bild werden als getrennte Kanäle durch das Spektrum integriert. Der Erklärtext „Wie das MLP wirkt – zwei Wege" ist in zwei getrennte Texte aufgeteilt: „Wirkung im Sinogramm-Raum" (Bereich 4) und „Wirkung im Bildraum" (Bereich 5). Layout: die beiden Trainingsbereiche stehen in der Webansicht nebeneinander (Bildraum links, Sinogramm rechts); auf Mobilgeräten schalten zwei Reiter unterhalb der ersten drei Panels zwischen ihnen um. Logik-Fix: Wird das Metall entfernt, verwirfen die trainierten MLPs ihre alten Ausgaben (Spuren verschwinden); zeichnet man neues Metall, wenden die trainierten MLPs ihre Einstellungen sofort auf die neuen Spuren an.
