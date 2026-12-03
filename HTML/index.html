@@ -1140,3 +1140,683 @@ function sampleFeatures(ds, smp, out) {
   out[4] = (r - l + 1) / n;
   for (let k = 1; k <= 5; k++) {
     out[4 + k] = ds.sino[off + Math.max(0, l - k)] / sc;
+    out[9 + k] = ds.sino[off + Math.min(n - 1, r + k)] / sc;
+  }
+}
+
+// ============================================================
+// Bildraum-MLP: Artefakte direkt im rekonstruierten Bild korrigieren
+// ============================================================
+// Die globalen mlp/acts/deltas/adamT werden zwischen dem Sinogramm-Modell
+// und dem Bildraum-Modell getauscht, damit Forward/Backward/Adam identisch
+// wiederverwendet werden koennen.
+let imgModelActive = false;
+function useImgModel(on) {
+  if (on === imgModelActive) return;
+  imgModelActive = on;
+  [mlp, mlpImg] = [mlpImg, mlp];
+  [acts, actsImg] = [actsImg, acts];
+  [deltas, deltasImg] = [deltasImg, deltas];
+  [adamT, adamTImg] = [adamTImg, adamT];
+}
+
+// 17 Features pro Bildpixel: eigener Wert + Nachbarschaft (Kreuz r=1,2),
+// zwei Ringmittel (r<=4, r<=8), Metallmaske am Pixel, Metallanteil im
+// Umkreis r<=4, Position – alles auf reconScale normiert.
+function imgFeatures(x, y, out) {
+  const n = P, c = (n - 1) / 2, sc = reconScale;
+  const g = (xx, yy) => {
+    xx = xx < 0 ? 0 : (xx > n - 1 ? n - 1 : xx);
+    yy = yy < 0 ? 0 : (yy > n - 1 ? n - 1 : yy);
+    return recon[yy * n + xx] / sc;
+  };
+  out[0] = g(x, y);
+  out[1] = g(x + 1, y); out[2] = g(x - 1, y);
+  out[3] = g(x, y + 1); out[4] = g(x, y - 1);
+  out[5] = g(x + 2, y); out[6] = g(x - 2, y);
+  out[7] = g(x, y + 2); out[8] = g(x, y - 2);
+  let s4 = 0, c4 = 0, s8 = 0, c8 = 0, m4 = 0;
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const xx = Math.max(0, Math.min(n - 1, x + dx)), yy = Math.max(0, Math.min(n - 1, y + dy));
+    const r2 = dx * dx + dy * dy, v = recon[yy * n + xx];
+    if (r2 <= 16) { s4 += v; c4++; if (metalMaskP[yy * n + xx]) m4++; }
+    if (r2 <= 64) { s8 += v; c8++; }
+  }
+  out[9] = (s4 / Math.max(1, c4)) / sc;
+  out[10] = (s8 / Math.max(1, c8)) / sc;
+  out[11] = metalMaskP[y * n + x] ? 1 : 0;
+  out[12] = m4 / Math.max(1, c4);
+  out[13] = (x - c) / c;
+  out[14] = (y - c) / c;
+  out[15] = g(x + 4, y);
+  out[16] = g(x, y + 4);
+}
+
+// Wendet das Bildraum-MLP auf das komplette rekonstruierte Bild an.
+function applyImageModel() {
+  const wasActive = imgModelActive;
+  if (!wasActive) useImgModel(true);
+  const feat = new Float32Array(NFEAT);
+  const n = P;
+  const outp = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    imgFeatures(x, y, feat);
+    outp[y * n + x] = mlpForward(feat) * reconScale;
+  }
+  if (!wasActive) useImgModel(false);
+  reconImgCorr = outp;
+  return outp;
+}
+
+function imageRmseText() {
+  const n = P;
+  let seB = 0, seA = 0, cnt = 0;
+  for (let y = 0; y < n * n; y++) {
+    if (metalMaskP && metalMaskP[y]) continue;      // Metallkerne auslassen
+    const truth = reconClean[y];
+    const dvB = recon[y] - truth, dvA = reconImgCorr[y] - truth;
+    seB += dvB * dvB; seA += dvA * dvA; cnt++;
+  }
+  const norm = reconScale * Math.sqrt(Math.max(1, cnt));
+  return tf('reconStatusImg',
+    { b: (Math.sqrt(seB) / norm).toFixed(3), a: (Math.sqrt(seA) / norm).toFixed(3) });
+}
+// ============================================================
+// Training: zwei getrennte Bereiche (Sinogramm-Raum / Bildraum),
+// je in 40-ms-Chunks, damit die UI fluessig bleibt.
+// ============================================================
+const lossHistS = [], lossHistI = [];
+let lossEMAS = null, lossEMAI = null;
+let corrSinoCache = null;            // zuletzt berechnetes korrigiertes Sinogramm
+const trS = { epoch: 0, total: 1, step: 0, spe: 1 };
+const trI = { epoch: 0, total: 1, step: 0, spe: 1 };
+let livePrevT = 0, liveFbpT = 0, liveImgT = 0;
+
+function drawLoss(canvasId, hist) {
+  const c = document.getElementById(canvasId), ctx = c.getContext('2d');
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, c.width, c.height);
+  if (hist.length < 2) return;
+  let maxL = -Infinity, minL = Infinity;
+  for (const v of hist) { if (v > maxL) maxL = v; if (v < minL) minL = v; }
+  const lmin = Math.log10(minL + 1e-9), lmax = Math.log10(maxL + 1e-9);
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.5; ctx.beginPath();
+  hist.forEach((v, i) => {
+    const x = i / (hist.length - 1) * (c.width - 8) + 4;
+    const lv = Math.log10(v + 1e-9);
+    const y = c.height - 6 - (lv - lmin) / Math.max(1e-9, lmax - lmin) * (c.height - 14);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function drawSample(strategy) {
+  const olds = dataBank.filter(d => d.ver !== imgVersion);
+  if (strategy === 'replay' && olds.length && Math.random() < 0.3) {
+    const ds = olds[(Math.random() * olds.length) | 0];
+    return { ds, smp: ds.samples[(Math.random() * ds.samples.length) | 0] };
+  }
+  if (strategy === 'all' && dataBank.length) {
+    const ds = dataBank[(Math.random() * dataBank.length) | 0];
+    return { ds, smp: ds.samples[(Math.random() * ds.samples.length) | 0] };
+  }
+  return { ds: curDS, smp: curDS.samples[(Math.random() * curDS.samples.length) | 0] };
+}
+
+// ---------- Live-Vorschau waehrend des Trainings ----------
+// Sinogramm-Raum: das MLP fuellt die geloeschten Spuren Schritt fuer
+// Schritt auf (transparente rote Maske), darunter die laufende FBP.
+function renderLiveSino(now) {
+  buildSamples();
+  if (!samples.length) return;
+  const corr = new Float32Array(sino);
+  const feat = new Float32Array(NFEAT);
+  const ds = curDataset();
+  let seBefore = 0, seAfter = 0, cnt = 0;
+  for (const s of samples) {
+    const i = s[0] * P + s[1];
+    const truth = cleanSino[i];
+    seBefore += (sino[i] - truth) * (sino[i] - truth);
+    sampleFeatures(ds, s, feat);
+    const y = mlpForward(feat) * sinoScale;
+    corr[i] = y;
+    seAfter += (y - truth) * (y - truth);
+    cnt++;
+  }
+  corrSinoCache = corr;
+  const rmseBefore = Math.sqrt(seBefore / Math.max(1, cnt)) / sinoScale;
+  const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
+  const liveTxt = tf('reconStatusCorr',
+    { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
+  drawSinoPanel(corr, traceMask, document.getElementById('trainSinoCanvas'), 'trans');
+  document.getElementById('trainSinoStatus').textContent = liveTxt;
+  if (now - liveFbpT > 400) {
+    liveFbpT = now;
+    const rc = new Float32Array(P * P);
+    fbp(corr, P, rc);
+    drawReconPanel(rc, document.getElementById('trainSReconCanvas'));
+    document.getElementById('trainSReconStatus').textContent = liveTxt;
+  }
+}
+
+// Bildraum: das MLP ueberschreibt das Artefakt-Bild Pixel fuer Pixel;
+// darueber die Radon-Rueckprojektion des jeweiligen Standes.
+function renderLiveImg(now) {
+  applyImageModel();
+  if (!reconImgCorr) return;
+  drawReconPanel(reconImgCorr, document.getElementById('trainImgReconCanvas'));
+  document.getElementById('trainImgReconStatus').textContent = imageRmseText();
+  const rt = new Float32Array(NANG * P);
+  radon(reconImgCorr, P, rt);
+  drawSinoPanel(rt, traceMask, document.getElementById('trainImgSinoCanvas'), 'trans');
+  document.getElementById('trainImgSinoStatus').textContent = t('imgSinoStatus');
+}
+
+// ---------- Trainings-Chunks ----------
+function trainChunkS() {
+  if (stopTraining || trS.epoch >= trS.total) { finishTraining('s'); return; }
+  const t0 = performance.now();
+  const strategy = document.getElementById('strategySel').value;
+  let lr = +document.getElementById('lrSInput').value;
+  if (strategy === 'gentle') lr *= 0.1;
+  const feat = new Float32Array(NFEAT);
+  const BATCH = 32;
+  while (performance.now() - t0 < 40 && trS.epoch < trS.total) {
+    let loss = 0;
+    for (let b = 0; b < BATCH; b++) {
+      const item = drawSample(strategy);
+      const ds = item.ds, s = item.smp, dsn = ds.P;
+      sampleFeatures(ds, s, feat);
+      const y = mlpForward(feat);
+      const target = ds.cleanSino[s[0] * dsn + s[1]] / ds.sinoScale;
+      loss += (y - target) * (y - target);
+      mlpBackward(target);
+    }
+    adamStep(lr, BATCH);
+    loss /= BATCH;
+    lossEMAS = lossEMAS === null ? loss : 0.05 * loss + 0.95 * lossEMAS;
+    if (trS.step % 10 === 0) lossHistS.push(lossEMAS);
+    trS.step++;
+    if (trS.step >= trS.spe) { trS.step = 0; trS.epoch++; }
+  }
+  document.getElementById('trainSStatus').textContent =
+    tf('trainProgress', { e: trS.epoch, t: trS.total, l: lossEMAS.toFixed(5), n: samples.length });
+  const now = performance.now();
+  if (now - livePrevT > 150) { livePrevT = now; renderLiveSino(now); }
+  drawLoss('lossSCanvas', lossHistS);
+  requestAnimationFrame(trainChunkS);
+}
+
+function trainChunkI() {
+  if (stopTraining || trI.epoch >= trI.total) { useImgModel(false); finishTraining('i'); return; }
+  useImgModel(true);               // Bild-MLP in den globalen Kontext laden
+  const t0 = performance.now();
+  let lr = +document.getElementById('lrIInput').value;
+  const feat = new Float32Array(NFEAT);
+  const BATCH = 32;
+  const n2 = P * P;
+  while (performance.now() - t0 < 40 && trI.epoch < trI.total) {
+    let loss = 0;
+    for (let b = 0; b < BATCH; b++) {
+      const i = (Math.random() * n2) | 0;
+      const y0 = (i / P) | 0, x0 = i - y0 * P;
+      imgFeatures(x0, y0, feat);
+      const y = mlpForward(feat);
+      const target = reconClean[i] / reconScale;
+      loss += (y - target) * (y - target);
+      mlpBackward(target);
+    }
+    adamStep(lr, BATCH);
+    loss /= BATCH;
+    lossEMAI = lossEMAI === null ? loss : 0.05 * loss + 0.95 * lossEMAI;
+    if (trI.step % 10 === 0) lossHistI.push(lossEMAI);
+    trI.step++;
+    if (trI.step >= trI.spe) { trI.step = 0; trI.epoch++; }
+  }
+  document.getElementById('trainIStatus').textContent =
+    tf('trainProgressImg', { e: trI.epoch, t: trI.total, l: lossEMAI.toFixed(5), n: n2 });
+  const now = performance.now();
+  if (now - liveImgT > 900) {          // Bildraum-Anwendung ist teuer: seltener
+    liveImgT = now;
+    renderLiveImg(now);
+  }
+  drawLoss('lossICanvas', lossHistI);
+  useImgModel(false);              // Kontext freigeben (Sinogramm-MLP unberuehrt)
+  requestAnimationFrame(trainChunkI);
+}
+
+function finishTraining(dom) {
+  training = false;
+  frozenHidden = false;
+  Wold = null;
+  document.getElementById('trainSBtn').disabled = false;
+  document.getElementById('trainIBtn').disabled = false;
+  document.getElementById('stopSBtn').disabled = true;
+  document.getElementById('stopIBtn').disabled = true;
+  const st = document.getElementById(dom === 's' ? 'trainSStatus' : 'trainIStatus');
+  if (stopTraining) {
+    st.textContent = t('trainStatusAborted');
+    stopTraining = false;
+    updateTrainBtnLabels();
+    return;
+  }
+  if (dom === 's') {
+    st.textContent = tf('trainStatusDone', { l: lossEMAS.toFixed(5) });
+    refreshSinoOutputs(true);
+  } else {
+    st.textContent = tf('trainStatusDoneImg', { l: lossEMAI.toFixed(5) });
+    refreshImgOutputs(true);
+  }
+  updateTrainBtnLabels();
+}
+
+function startSinoTraining() {
+  buildSamples();
+  if (!samples.length) {
+    document.getElementById('trainSStatus').textContent = t('trainStatusNoMetal');
+    return;
+  }
+  training = true; stopTraining = false;
+  const strategy = document.getElementById('strategySel').value;
+  lossEMAS = null;
+  trS.total = Math.max(1, Math.min(300, +document.getElementById('epochsSInput').value | 0));
+  trS.epoch = 0; trS.step = 0;
+
+  const fresh = !mlp;
+  const snap = snapshotDataset();
+  const idx = dataBank.findIndex(d => d.ver === imgVersion);
+  if (idx >= 0) dataBank[idx] = snap; else dataBank.push(snap);
+  if (dataBank.length > 12) dataBank.shift();
+  curDS = snap;
+  updateBankInfo();
+
+  if (fresh) {
+    lossHistS.length = 0; adamT = 0;
+    makeMLP(+document.getElementById('hiddenSInput').value);
+    document.getElementById('trainSStatus').textContent = t('trainStatusNew');
+  } else {
+    const stl = t('strategies').find(s => s.value === strategy);
+    document.getElementById('trainSStatus').textContent =
+      tf('trainStatusCont', { n: samples.length, s: stl ? stl.label : strategy });
+  }
+
+  frozenHidden = (strategy === 'frozen') && !fresh;
+  Wold = (strategy === 'l2sp') && !fresh
+    ? mlp.layers.map(Ly => new Float32Array(Ly.W))
+    : null;
+
+  trS.spe = Math.max(1, Math.ceil(samples.length / 32));
+  document.getElementById('trainSBtn').disabled = true;
+  document.getElementById('trainIBtn').disabled = true;
+  document.getElementById('stopSBtn').disabled = false;
+  // Sofort den ersten (noch zufaelligen) Stand zeigen: waehrend des
+  // Trainings fuellen sich die Spuren sichtbar auf.
+  livePrevT = 0; liveFbpT = 0;
+  renderLiveSino(performance.now());
+  requestAnimationFrame(trainChunkS);
+}
+
+function startImgTraining() {
+  buildSamples();
+  if (!samples.length || !metalMaskP) {
+    document.getElementById('trainIStatus').textContent = t('trainStatusNoMetal');
+    return;
+  }
+  training = true; stopTraining = false;
+  lossEMAI = null;
+  trI.total = Math.max(1, Math.min(300, +document.getElementById('epochsIInput').value | 0));
+  trI.epoch = 0; trI.step = 0;
+  const fresh = !mlpImg;
+  if (fresh) {
+    // Bildraum-MLP: frisch auf dem aktuellen Bild trainieren
+    lossHistI.length = 0;
+    useImgModel(true);
+    makeMLP(+document.getElementById('hiddenIInput').value);
+    useImgModel(false);
+    adamTImg = 0;
+    document.getElementById('trainIStatus').textContent = t('trainStatusNewImg');
+  } else {
+    // Weitertrainieren: naive Fortsetzung auf dem neuen Bild
+    document.getElementById('trainIStatus').textContent =
+      tf('trainStatusContImg', { n: P * P });
+  }
+  frozenHidden = false; Wold = null;
+  trI.spe = Math.max(1, Math.ceil(P * P / 32));
+  document.getElementById('trainSBtn').disabled = true;
+  document.getElementById('trainIBtn').disabled = true;
+  document.getElementById('stopIBtn').disabled = false;
+  liveImgT = 0;
+  renderLiveImg(performance.now());
+  requestAnimationFrame(trainChunkI);
+}
+
+function updateTrainBtnLabels() {
+  document.getElementById('trainSBtn').textContent = mlp ? t('trainBtnCont') : t('trainBtnNew');
+  document.getElementById('trainIBtn').textContent = mlpImg ? t('trainBtnCont') : t('trainBtnNew');
+  document.getElementById('resetSBtn').disabled = !mlp;
+  document.getElementById('resetIBtn').disabled = !mlpImg;
+}
+
+// ============================================================
+// Zoom-Rahmen + Vergleichs-Pop-up (Sinogramm / Bildraum)
+// ============================================================
+function offCanvas() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  return c;
+}
+
+// Rendert eine Popup-Quelle auf ein 512x512-Offscreen-Canvas;
+// liefert null, wenn das benoetigte (Teil-)Modell noch nicht trainiert ist.
+function renderPopupSource(src) {
+  if (src === 'sinoMeas') {
+    const c = offCanvas();
+    drawSinoPanel(sino, traceMask, c, 'solid');
+    return c;
+  }
+  if (src === 'sinoMLP') {
+    let corr = corrSinoCache;
+    if (!corr && mlp) { const r = computeCorrectedSino(); if (r) { corr = r.corr; corrSinoCache = corr; } }
+    if (!corr) return null;
+    const c = offCanvas();
+    drawSinoPanel(corr, traceMask, c, 'trans');
+    return c;
+  }
+  if (src === 'sinoImg') {
+    if (!reconImgCorr) return null;
+    const rt = new Float32Array(NANG * P);
+    radon(reconImgCorr, P, rt);
+    const c = offCanvas();
+    drawSinoPanel(rt, traceMask, c, 'trans');
+    return c;
+  }
+  if (src === 'imgOrig') return imgCanvas;
+  if (src === 'imgArtef') {
+    const c = offCanvas();
+    drawReconPanel(recon, c);
+    return c;
+  }
+  if (src === 'imgSinoMlp') {
+    let corr = corrSinoCache;
+    if (!corr && mlp) { const r = computeCorrectedSino(); if (r) { corr = r.corr; corrSinoCache = corr; } }
+    if (!corr) return null;
+    const rc = new Float32Array(P * P);
+    fbp(corr, P, rc);
+    const c = offCanvas();
+    drawReconPanel(rc, c);
+    return c;
+  }
+  if (src === 'imgImgMlp') {
+    if (!reconImgCorr) return null;
+    const c = offCanvas();
+    drawReconPanel(reconImgCorr, c);
+    return c;
+  }
+  return null;
+}
+
+function openZoomPopup(bx, by, bw, bh, kind) {
+  const body = document.getElementById('zoomBody');
+  body.innerHTML = '';
+  document.getElementById('zoomTitle').textContent =
+    kind === 'sino' ? t('popupSinoTitle') : t('popupImgTitle');
+  const cells = kind === 'sino'
+    ? [ { lbl: t('popupCellMeasure'), src: 'sinoMeas' },
+        { lbl: t('popupCellSinoMlp'), src: 'sinoMLP' },
+        { lbl: t('popupCellImgMlp'), src: 'sinoImg' } ]
+    : [ { lbl: t('popupCellOrig'), src: 'imgOrig' },
+        { lbl: t('popupCellArtef'), src: 'imgArtef' },
+        { lbl: t('popupCellSinoRecon'), src: 'imgSinoMlp' },
+        { lbl: t('popupCellImgRecon'), src: 'imgImgMlp' } ];
+  const cw = 300;
+  const ch = Math.max(60, Math.min(480, Math.round(cw * bh / bw)));
+  for (const cell of cells) {
+    const wrap = document.createElement('div');
+    const cap = document.createElement('div');
+    cap.className = 'metric'; cap.style.marginBottom = '4px'; cap.style.maxWidth = cw + 'px';
+    const cvv = document.createElement('canvas');
+    cvv.width = cw; cvv.height = ch;
+    const cctx = cvv.getContext('2d');
+    cctx.fillStyle = '#0f172a'; cctx.fillRect(0, 0, cw, ch);
+    const srcCv = renderPopupSource(cell.src);
+    if (srcCv) {
+      cctx.imageSmoothingEnabled = false;
+      cctx.drawImage(srcCv, bx, by, bw, bh, 0, 0, cw, ch);
+      cap.textContent = cell.lbl;
+    } else {
+      cap.textContent = cell.lbl + ' (' + t('notTrainedYet') + ')';
+    }
+    wrap.appendChild(cap); wrap.appendChild(cvv);
+    body.appendChild(wrap);
+  }
+  document.getElementById('zoomFoot').textContent = t('zoomHint');
+  document.getElementById('zoomPopup').style.display = 'flex';
+}
+
+function makeZoomHandler(canvasId, kind) {
+  const cv = document.getElementById(canvasId);
+  const ctx = cv.getContext('2d');
+  let dragging = false, x0 = 0, y0 = 0, snap = null;
+  const pos = e => {
+    const r = cv.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(cv.width, (e.clientX - r.left) / r.width * cv.width)),
+      y: Math.max(0, Math.min(cv.height, (e.clientY - r.top) / r.height * cv.height))
+    };
+  };
+  cv.addEventListener('pointerdown', e => {
+    dragging = true;
+    const p = pos(e); x0 = p.x; y0 = p.y;
+    snap = ctx.getImageData(0, 0, cv.width, cv.height);
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const p = pos(e);
+    ctx.putImageData(snap, 0, 0);
+    ctx.save();
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    ctx.strokeRect(x0, y0, p.x - x0, p.y - y0);
+    ctx.restore();
+  });
+  cv.addEventListener('pointerup', e => {
+    if (!dragging) return;
+    dragging = false;
+    ctx.putImageData(snap, 0, 0);
+    const p = pos(e);
+    const bx = Math.min(x0, p.x), by = Math.min(y0, p.y);
+    const bw = Math.abs(p.x - x0), bh = Math.abs(p.y - y0);
+    if (bw >= 8 && bh >= 8) openZoomPopup(bx, by, bw, bh, kind);
+  });
+}
+
+// ============================================================
+// Impressum / Disclaimer (statisch, zweisprachig)
+// ============================================================
+function renderStaticTexts() {
+  document.getElementById('h1').textContent = t('h1');
+  document.getElementById('sub').textContent = t('sub');
+  document.getElementById('uploadBtn').textContent = t('upload');
+  document.getElementById('phantomBtn').textContent = t('phantom');
+  document.getElementById('resLbl').textContent = t('resLbl');
+  document.getElementById('brushLbl').textContent = t('brushLbl');
+  document.getElementById('kvpLbl').textContent = t('kvpLbl');
+  document.getElementById('maLbl').textContent = t('maLbl');
+  document.getElementById('msLbl').textContent = t('msLbl');
+  updateMonoLabel();
+  updateConsoleInfo();
+  document.getElementById('clearMetalBtn').textContent = t('clearMetal');
+  document.getElementById('p1Title').textContent = t('p1Title');
+  document.getElementById('imgStatus').textContent = t('imgStatus');
+  document.getElementById('sinoStatus').textContent = t('sinoStatus');
+  document.getElementById('reconStatus').textContent = t('reconStatusA');
+  document.getElementById('p4Title').textContent = t('p4Title');
+  document.getElementById('epochsSLbl').textContent = t('epochsLbl');
+  document.getElementById('hiddenSLbl').textContent = t('hiddenLbl');
+  document.getElementById('lrSLbl').textContent = t('lrLbl');
+  document.getElementById('strategyLbl').textContent = t('strategyLbl');
+  document.getElementById('stopSBtn').textContent = t('stopBtn');
+  document.getElementById('resetSBtn').textContent = t('resetSBtnLbl');
+  document.getElementById('lossSLbl').textContent = t('lossSLbl');
+  document.getElementById('domainExpl').innerHTML = t('domainExpl');
+  document.getElementById('trainSinoLbl').textContent = t('trainSinoLbl');
+  document.getElementById('trainSReconLbl').textContent = t('trainSReconLbl');
+  document.getElementById('p5Title').textContent = t('p5Title');
+  document.getElementById('epochsILbl').textContent = t('epochsLbl');
+  document.getElementById('hiddenILbl').textContent = t('hiddenLbl');
+  document.getElementById('lrILbl').textContent = t('lrLbl');
+  document.getElementById('imgExpl').innerHTML = t('imgExpl');
+  document.getElementById('stopIBtn').textContent = t('stopBtn');
+  document.getElementById('resetIBtn').textContent = t('resetIBtnLbl');
+  document.getElementById('lossILbl').textContent = t('lossILbl');
+  document.getElementById('trainImgSinoLbl').textContent = t('trainImgSinoLbl');
+  document.getElementById('trainImgReconLbl').textContent = t('trainImgReconLbl');
+  document.getElementById('backgroundExpl').innerHTML = t('background');
+  document.getElementById('hint').textContent = t('hint');
+  document.getElementById('discTitle').textContent = t('discTitle');
+  document.getElementById('disc').textContent = t('disc');
+  document.getElementById('footer').textContent = t('footer');
+  document.getElementById('zoomClose').textContent = t('zoomClose');
+  document.getElementById('impressumBox').innerHTML =
+    '<h2>' + t('imprTitle') + '</h2>' +
+    '<p style="margin:0.2rem 0;"><strong>' + t('imprOperator') + '</strong> Timo Damm<br>' +
+    'Butten 2<br>24107 Kiel<br><br>' +
+    '<strong>' + t('imprContact') + '</strong> <a href="mailto:info@pixcaelium.de">info@pixcaelium.de</a><br><br>' +
+    '<strong>' + t('imprResp') + '</strong> ' + t('imprRespName') + '</p>' +
+    '<p style="margin:0.6rem 0 0.2rem;">' + t('privacyNote') + '</p>' +
+    '<p style="margin:0.2rem 0 0;">' + t('imprNote') + '</p>';
+
+  // Aufloesungs-Select
+  const resSel = document.getElementById('resSel');
+  const keepRes = resSel.value || '256';
+  resSel.innerHTML = '';
+  [128, 256, 512].forEach((v, i) => {
+    const o = document.createElement('option');
+    o.value = String(v); o.textContent = t('res')[i];
+    resSel.appendChild(o);
+  });
+  resSel.value = keepRes;
+
+  // Strategie-Select
+  const sel = document.getElementById('strategySel');
+  const keepStrat = sel.value || 'naive';
+  sel.innerHTML = '';
+  for (const st of t('strategies')) {
+    const o = document.createElement('option');
+    o.value = st.value; o.textContent = st.label;
+    sel.appendChild(o);
+  }
+  sel.value = keepStrat;
+  updateStrategyExpl();
+  updateTrainBtnLabels();
+  updateBankInfo();
+}
+
+function setLang(l) {
+  lang = l;
+  document.getElementById('lang-de').classList.toggle('active', l === 'de');
+  document.getElementById('lang-en').classList.toggle('active', l === 'en');
+  if (document.documentElement) document.documentElement.lang = (l === 'de' ? 'de' : 'en');
+  renderStaticTexts();
+  if (img512) updateAll();
+}
+document.getElementById('lang-de').addEventListener('click', () => setLang('de'));
+document.getElementById('lang-en').addEventListener('click', () => setLang('en'));
+
+// ============================================================
+// UI-Verdrahtung
+// ============================================================
+document.getElementById('uploadBtn').addEventListener('click', () =>
+  document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) {
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); fitImage(img); };
+    img.src = url;
+  }
+  e.target.value = '';
+});
+imgCanvas.addEventListener('dragover', e => e.preventDefault());
+imgCanvas.addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) {
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); fitImage(img); };
+    img.src = url;
+  }
+});
+document.getElementById('phantomBtn').addEventListener('click', loadPhantom);
+document.getElementById('clearMetalBtn').addEventListener('click', () => {
+  metal512.fill(0);
+  scheduleUpdate(true);
+});
+document.getElementById('resSel').addEventListener('change', e => {
+  P = +e.target.value;
+  dataBank = [];
+  updateBankInfo();
+  recomputeClean();
+  scheduleUpdate(true);
+});
+// Scanner-Konsole
+document.getElementById('kvpSlider').addEventListener('input', e => {
+  document.getElementById('kvpVal').textContent = e.target.value;
+  updateMonoLabel();
+  buildPoly(+e.target.value);
+  updateConsoleInfo();
+  scheduleUpdate(true);
+});
+document.getElementById('monoChk').addEventListener('change', e => {
+  monoE = e.target.checked;
+  scheduleUpdate(true);
+});
+document.getElementById('maSlider').addEventListener('input', e => {
+  document.getElementById('maVal').textContent = e.target.value;
+  updateConsoleInfo();
+  scheduleUpdate(true);
+});
+document.getElementById('msSlider').addEventListener('input', e => {
+  document.getElementById('msVal').textContent = e.target.value;
+  updateConsoleInfo();
+  scheduleUpdate(true);
+});
+// Training: Sinogramm-Raum
+document.getElementById('trainSBtn').addEventListener('click', startSinoTraining);
+document.getElementById('stopSBtn').addEventListener('click', () => { stopTraining = true; });
+document.getElementById('resetSBtn').addEventListener('click', () => {
+  mlp = null; acts = null; deltas = null; adamT = 0;
+  corrSinoCache = null;
+  dataBank = [];
+  updateBankInfo();
+  frozenHidden = false; Wold = null;
+  updateTrainBtnLabels();
+  document.getElementById('trainSStatus').textContent = t('resetSBtnInvalidated');
+  refreshSinoOutputs(false);
+});
+// Training: Bildraum
+document.getElementById('trainIBtn').addEventListener('click', startImgTraining);
+document.getElementById('stopIBtn').addEventListener('click', () => { stopTraining = true; });
+document.getElementById('resetIBtn').addEventListener('click', () => {
+  mlpImg = null; actsImg = null; deltasImg = null; adamTImg = 0;
+  reconImgCorr = null;
+  updateTrainBtnLabels();
+  document.getElementById('trainIStatus').textContent = t('resetIBtnInvalidated');
+  refreshImgOutputs(false);
+});
+document.getElementById('strategySel').addEventListener('change', updateStrategyExpl);
+// Zoom-Rahmen: Sinogramme (3er-Vergleich) und Bilder (4er-Vergleich)
+document.getElementById('zoomClose').addEventListener('click', () => {
+  document.getElementById('zoomPopup').style.display = 'none';
+});
+['sinoCanvas', 'trainSinoCanvas', 'trainImgSinoCanvas'].forEach(id => makeZoomHandler(id, 'sino'));
+['reconCanvas', 'trainSReconCanvas', 'trainImgReconCanvas'].forEach(id => makeZoomHandler(id, 'img'));
+
+// Start
+setLang('de');
+loadPhantom();
+
+</script>
+</body>
+</html>
