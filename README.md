@@ -2,7 +2,7 @@
 
 **Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
 
-Version: **v0.1.5** (Pre-Release)
+Version: **v0.1.6** (Pre-Release)
 
 Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
 
@@ -82,10 +82,11 @@ Die Datenbank fasst bis zu 12 Datensatz-Snapshots (Wiedereinlesen desselben Moti
 
 1. **Bild hochladen** → erscheint graustufig, auf 512×512 eingepasst.
 2. **Scanner konfigurieren:** kVp (70–150), mA, ms, optional MonoE. Rauschen und CTDIvol passen sich live an.
-3. **Metall einzeichnen:** Mit dem Finger/der Maus auf dem Bild malen — Sinogramm (rote Spuren) und Rekonstruktion aktualisieren in Echtzeit; bei niedrigem mAs und zwei nahe Metalle sind die Auslöschungsbänder sichtbar.
-4. **MLP trainieren:** Start drücken, Fortschritt und RMSE live beobachten.
-5. **Vergleichen:** Umschalter „Metallartefakte" / „MLP-korrigiert".
-6. **Weiterlernen:** Neues Bild laden, Metall zeichnen, Trainingsstrategie wählen, Training fortsetzen, Vergessenseffekte selbst messen.
+3. **Metall einzeichnen:** Mit dem Finger/der Maus auf dem Bild malen — Sinogramm (rote Spuren) und Rekonstruktion aktualisieren in Echtzeit.
+4. **Vergleichsbasis:** Bild, gemessenes Sinogramm (rote Vollmaske) und artefaktbelastete FBP-Rekonstruktion bleiben als Referenz fix stehen.
+5. **MLP-Training im Sinogramm-Raum (Bereich 4):** Epochen/Hidden/Lernrate einstellen, Training starten — das korrigierte Sinogramm füllt die gelöschten Spuren live auf (halbtransparente rote Maske, die Vorhersage scheint durch), darunter läuft die FBP-Rekonstruktion des aktuellen Stands mit. Continual-Learning-Strategie und Datensatz-Datenbank fürs Weitertrainieren mit anderen Bildern.
+6. **MLP-Training im Bildraum (Bereich 5):** Ein eigenes MLP korrigiert die Artefakte direkt im rekonstruierten Bild; darüber läuft die Radon-Rückprojektion des korrigierten Bildes mit. Unabhängig vom Sinogramm-MLP und naiv auf dem aktuellen Bild weitertrainierbar.
+7. **Zoom-Vergleich:** In einem Sinogramm einen Rahmen aufziehen → Pop-up mit genau dieser Stelle vergrößert in allen drei Sinogramm-Versionen (Messung / Sinogramm-MLP / Bildraum-MLP). Im Bildraum analog mit vier Bildern (Original / Artefakte / Sinogramm-MLP-Rekonstruktion / Bildraum-MLP-Rekonstruktion).
 
 Sprachumschaltung 🇩🇪/🇬🇧, Disclaimer und Impressum sind Teil der Seite.
 
@@ -142,6 +143,7 @@ Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: 
 
 ## Changelog
 
+- **v0.1.6** — HTML: Großer Umbau des Trainings-UIs. Die ersten drei Panels (Bild, gemessenes Sinogramm mit roter Vollmaske, artefaktbelastete FBP-Rekonstruktion) bleiben fix als Vergleich stehen. Zwei getrennte Trainingsbereiche mit je eigenem MLP, eigenen Reglern und Loss-Verlauf: „4 · MLP-Training im Sinogramm-Raum" (inkl. Continual-Learning-Strategien und Datensatz-Datenbank) und „5 · MLP-Training im Bildraum" (eigenes MLP, naiv weitertrainierbar). Jeder Bereich zeigt zwei Live-Canvases: oben ein Sinogramm (Sinogramm-MLP: korrigiertes Sinogramm; Bildraum-MLP: Radon-Rückprojektion des korrigierten Bildes), unten das Ergebnisbild (FBP bzw. korrigiertes Bild), die sich beim Training sichtbar verbessern. Die Metallspuren-Maske ist in den Trainingsbereichen halbtransparent — die gelöschten Daten scheinen unter der roten Löschung durch. Zoom-Rahmen: Aufziehen in einem Sinogramm öffnet ein Pop-up mit derselben Stelle vergrößert in allen drei Sinogramm-Versionen; im Bildraum erscheinen vier Bilder (Original, Artefakte, beide MLP-Korrekturen) im direkten Vergleich.
 - **v0.1.5** — HTML: Live-Vorschau während des Trainings respektiert jetzt die Panel-Umschalter („Artefakte" zeigt die originale rote Vollmaske, auch mitten im Training; die dünne Begrenzungslinie erscheint nur in der korrigierten Ansicht).
 - **v0.1.4** — HTML: Bugfix der Ansichts-Umschalter (Wechsel zurück zur Artefakt-Ansicht zeichnete nicht neu) und neues **Bildraum-MLP**: Über „MLP wirkt im: Sinogramm | Bildraum" wählbar; es lernt für jedes Pixel aus 17 Nachbarschafts-Merkmalen des artefaktreichen Bildes den Wert des sauberen Bildes zuzuordnen und korrigiert die Artefakte direkt im rekonstruierten Bild. Panel 3 hat jetzt drei Ansichten (Artefakte | Korrigiert | Bildraum), die Statuszeilen sind pro Panel getrennt (Spuren-RMSE unter dem Sinogramm, Bild-RMSE unter der Rekonstruktion). Erklärungsfeld „Wie das MLP wirkt" dokumentiert beide Wege (Sinogramm-Inpainting vs. direkte Bildkorrektur). Continual-Learning-Strategien gelten weiterhin nur für das Sinogramm-MLP.
 - **v0.1.3** — HTML: Getrennte Ansichts-Umschalter für Sinogramm und Rekonstruktion (je „Artefakte"/„Korrigiert", der bisherige globale Umschalter bleibt als Master). In der korrigierten Sinogramm-Ansicht wird der auffgefüllte Bereich nicht mehr komplett rot überdeckt, sondern nur noch durch eine dünne rote Begrenzungslinie markiert — die MLP-Ausgabe wird innerhalb der Spuren sichtbar, sodass man beim Training sieht, wie und wo die Werte sich annähern.
