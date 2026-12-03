@@ -1951,6 +1951,11 @@ function applyTrainLayout() {
   const ip = document.getElementById('trainImgPanel');
   const tabs = document.getElementById('trainTabs');
   tabs.style.display = narrow ? 'flex' : 'none';
+  // Wichtig: auch die 'off'-Klasse mitfuehren, sonst gewinnt die CSS-Regel
+  // '#trainWrap > .panel.off { display:none }' gegen das leere Inline-Style
+  // und das Panel bleibt in der mobilen Ansicht unsichtbar.
+  sp.classList.toggle('off', narrow && trainTab !== 's');
+  ip.classList.toggle('off', narrow && trainTab !== 'i');
   if (narrow) {
     sp.style.display = trainTab === 's' ? '' : 'none';
     ip.style.display = trainTab === 'i' ? '' : 'none';
