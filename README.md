@@ -2,7 +2,7 @@
 
 **Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
 
-Version: **v0.1.6** (Pre-Release)
+Version: **v0.1.7** (Pre-Release)
 
 Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
 
@@ -32,7 +32,8 @@ Statt I = I₀·e^(−μ·d) mit einem einzigen μ wird über ein Spektrum integ
 
 - **Röhrenspektrum:** Kramers-Kontinuum (I(E) ∝ kVp − E) mit Aluminium-Vorfilterung, modelliert den Bremsstrahlungsanteil einer CT-Röhre.
 - **Schwächung Wasser:** μ_Wasser(E) = 0.0145 + 0.0868·exp(−E/22.6) keV-Fit (mm⁻¹).
-- **Schwächung Metall:** μ_Metall(E) = METAL_MU·[0.75·(70/E)³ + 0.25·(70/E)] — Photoeffekt (∝ E⁻³) und Compton (∝ E⁻¹) gemischt. Genau diese starke Energieabhängigkeit erzeugt die Strahlhärtung.
+- **Schwächung Metall:** pro Metal separat, μ(E) = mu·[(1−w)·(70/E)³ + w·(70/E)] — Photoeffekt (∝ E⁻³) und Compton (∝ E⁻¹) gemischt, mit typischen Werten je Material. Genau diese starke Energieabhängigkeit erzeugt die Strahlhärtung.
+- **Auswählbare Metalle** (Dropdown oben, zeichenaktuell): Titan, Stahl (Edelstahl), Kobalt-Chrom (Implantate), Gold (Zahnfüllungen), Kupfer (EKG-Elektroden), Aluminium (Schiene/Folie). Verschiedene Metalle gleichzeitig im Bild werden als getrennte Schwächungskanäle durch das Spektrum integriert.
 
 Der MonoE-Schalter an der kVp-Reglung strahlt stattdessen **monoenergetisch** mit der eingestellten Energie ab — damit verschwinden Beam-Hardening-Artefakte fast vollständig, was eindrucksvoll zeigt, woher sie kommen (prinizip der spektralen CT / Dual-Energy-MAR).
 
@@ -82,7 +83,7 @@ Die Datenbank fasst bis zu 12 Datensatz-Snapshots (Wiedereinlesen desselben Moti
 
 1. **Bild hochladen** → erscheint graustufig, auf 512×512 eingepasst.
 2. **Scanner konfigurieren:** kVp (70–150), mA, ms, optional MonoE. Rauschen und CTDIvol passen sich live an.
-3. **Metall einzeichnen:** Mit dem Finger/der Maus auf dem Bild malen — Sinogramm (rote Spuren) und Rekonstruktion aktualisieren in Echtzeit.
+3. **Metall einzeichnen:** Metall oben auswählen, mit dem Finger/der Maus auf dem Bild malen — Sinogramm (dünne farbige Umrisslinie der Spuren) und Rekonstruktion aktualisieren in Echtzeit.
 4. **Vergleichsbasis:** Bild, gemessenes Sinogramm (rote Vollmaske) und artefaktbelastete FBP-Rekonstruktion bleiben als Referenz fix stehen.
 5. **MLP-Training im Sinogramm-Raum (Bereich 4):** Epochen/Hidden/Lernrate einstellen, Training starten — das korrigierte Sinogramm füllt die gelöschten Spuren live auf (halbtransparente rote Maske, die Vorhersage scheint durch), darunter läuft die FBP-Rekonstruktion des aktuellen Stands mit. Continual-Learning-Strategie und Datensatz-Datenbank fürs Weitertrainieren mit anderen Bildern.
 6. **MLP-Training im Bildraum (Bereich 5):** Ein eigenes MLP korrigiert die Artefakte direkt im rekonstruierten Bild; darüber läuft die Radon-Rückprojektion des korrigierten Bildes mit. Unabhängig vom Sinogramm-MLP und naiv auf dem aktuellen Bild weitertrainierbar.
@@ -143,6 +144,7 @@ Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: 
 
 ## Changelog
 
+- **v0.1.7** — HTML: Metallspuren-Masken in den Sinogrammen sind jetzt sehr dünne halbtransparente Umrisslinien statt Vollflächen, in drei Farben: rot (Messung, Panel 2), grün (Sinogramm-MLP) und blau (Rückprojektion des Bildraum-MLP) — die Daten scheinen überall durch. Neue Metall-Auswahl (Titan, Stahl, Kobalt-Chrom, Gold, Kupfer, Aluminium): jedes Metall hat eigene Schwächungs-Parameter (μ, Photo-/Compton-Anteil), verschiedene Metalle im selben Bild werden als getrennte Kanäle durch das Spektrum integriert. Der Erklärtext „Wie das MLP wirkt – zwei Wege" ist in zwei getrennte Texte aufgeteilt: „Wirkung im Sinogramm-Raum" (Bereich 4) und „Wirkung im Bildraum" (Bereich 5). Layout: die beiden Trainingsbereiche stehen in der Webansicht nebeneinander (Bildraum links, Sinogramm rechts); auf Mobilgeräten schalten zwei Reiter unterhalb der ersten drei Panels zwischen ihnen um. Logik-Fix: Wird das Metall entfernt, verwirfen die trainierten MLPs ihre alten Ausgaben (Spuren verschwinden); zeichnet man neues Metall, wenden die trainierten MLPs ihre Einstellungen sofort auf die neuen Spuren an.
 - **v0.1.6** — HTML: Großer Umbau des Trainings-UIs. Die ersten drei Panels (Bild, gemessenes Sinogramm mit roter Vollmaske, artefaktbelastete FBP-Rekonstruktion) bleiben fix als Vergleich stehen. Zwei getrennte Trainingsbereiche mit je eigenem MLP, eigenen Reglern und Loss-Verlauf: „4 · MLP-Training im Sinogramm-Raum" (inkl. Continual-Learning-Strategien und Datensatz-Datenbank) und „5 · MLP-Training im Bildraum" (eigenes MLP, naiv weitertrainierbar). Jeder Bereich zeigt zwei Live-Canvases: oben ein Sinogramm (Sinogramm-MLP: korrigiertes Sinogramm; Bildraum-MLP: Radon-Rückprojektion des korrigierten Bildes), unten das Ergebnisbild (FBP bzw. korrigiertes Bild), die sich beim Training sichtbar verbessern. Die Metallspuren-Maske ist in den Trainingsbereichen halbtransparent — die gelöschten Daten scheinen unter der roten Löschung durch. Zoom-Rahmen: Aufziehen in einem Sinogramm öffnet ein Pop-up mit derselben Stelle vergrößert in allen drei Sinogramm-Versionen; im Bildraum erscheinen vier Bilder (Original, Artefakte, beide MLP-Korrekturen) im direkten Vergleich.
 - **v0.1.5** — HTML: Live-Vorschau während des Trainings respektiert jetzt die Panel-Umschalter („Artefakte" zeigt die originale rote Vollmaske, auch mitten im Training; die dünne Begrenzungslinie erscheint nur in der korrigierten Ansicht).
 - **v0.1.4** — HTML: Bugfix der Ansichts-Umschalter (Wechsel zurück zur Artefakt-Ansicht zeichnete nicht neu) und neues **Bildraum-MLP**: Über „MLP wirkt im: Sinogramm | Bildraum" wählbar; es lernt für jedes Pixel aus 17 Nachbarschafts-Merkmalen des artefaktreichen Bildes den Wert des sauberen Bildes zuzuordnen und korrigiert die Artefakte direkt im rekonstruierten Bild. Panel 3 hat jetzt drei Ansichten (Artefakte | Korrigiert | Bildraum), die Statuszeilen sind pro Panel getrennt (Spuren-RMSE unter dem Sinogramm, Bild-RMSE unter der Rekonstruktion). Erklärungsfeld „Wie das MLP wirkt" dokumentiert beide Wege (Sinogramm-Inpainting vs. direkte Bildkorrektur). Continual-Learning-Strategien gelten weiterhin nur für das Sinogramm-MLP.

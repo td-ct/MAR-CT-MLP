@@ -32,6 +32,18 @@
   #imgCanvas { cursor: crosshair; border: 1px dashed #475569; }
   .status { font-size: 0.78rem; color: #94a3b8; margin-top: 6px; min-height: 1em; max-width: 320px; }
   #lossSCanvas, #lossICanvas { background: #0f172a; border: 1px solid #334155; border-radius: 6px; width: 300px; height: 90px; }
+  #trainTabs { display: none; gap: 8px; margin: 0 22px 10px; }
+  #trainTabs button { flex: 1 1 160px; }
+  #trainTabs button.active { background: #fbbf24; color: #0f172a; border-color: #fbbf24; }
+  @media (max-width: 999px) {
+    #trainTabs { display: flex; }
+    #trainWrap > .panel { margin: 0 22px 14px; }
+    #trainWrap > .panel.off { display: none; }
+  }
+  @media (min-width: 1000px) {
+    #trainWrap { display: flex; gap: 16px; align-items: flex-start; margin: 0 22px 14px; }
+    #trainWrap > .panel { flex: 1 1 430px; min-width: 340px; }
+  }
   #sinoCanvas, #trainSinoCanvas, #trainImgSinoCanvas, #reconCanvas, #trainSReconCanvas, #trainImgReconCanvas { cursor: crosshair; }
   .metric { font-size: 0.78rem; color: #94a3b8; }
   .seg { display: flex; gap: 0; }
@@ -67,6 +79,7 @@
     <select id="resSel"></select>
   </label>
   <label><span id="brushLbl">Pinsel</span> <input type="range" id="brushSlider" min="4" max="40" value="12" /> <span id="brushVal">12</span> px</label>
+  <label><span id="metalLbl">Metall</span> <select id="metalSel"></select></label>
   <label><span id="kvpLbl">Röhrenspannung</span>
     <input type="range" id="kvpSlider" min="70" max="150" step="5" value="120" /> <span id="kvpVal">120</span> kVp
     <span style="display:inline-flex;align-items:center;gap:4px;margin-left:6px;">
@@ -88,7 +101,7 @@
     <div class="status" id="imgStatus">Ziehen zum Zeichnen von Metall (orange). Bilder können auch hierher gezogen werden.</div>
   </div>
   <div class="panel">
-    <h2 id="sinoTitle">2 · Sinogramm (rot = Metallspuren)</h2>
+    <h2 id="sinoTitle">2 · Sinogramm (rote Linie = Metallspuren)</h2>
     <canvas id="sinoCanvas" width="512" height="512"></canvas>
     <div class="status" id="sinoStatus">Vertikal: Projektionswinkel 0–179°, horizontal: Detektorposition.</div>
   </div>
@@ -99,7 +112,43 @@
   </div>
 </div>
 
-<div class="row">
+<div id="trainTabs">
+  <button id="tabSBtn" class="active">Sinogramm-MLP</button>
+  <button id="tabIBtn">Bildraum-MLP</button>
+</div>
+
+<div id="trainWrap">
+  <div class="panel off" id="trainImgPanel">
+    <div style="min-width:300px; max-width:430px;">
+      <h2 id="p5Title" style="font-size:0.8rem;color:#f1f5f9;font-weight:600;margin:0 0 8px;">5 · MLP-Training im Bildraum (Artefakte direkt korrigieren)</h2>
+      <label><span id="epochsILbl">Epochen</span> <input type="number" id="epochsIInput" value="20" min="5" max="300" style="width:60px" /></label>
+      <label><span id="hiddenILbl">Hidden</span> <input type="number" id="hiddenIInput" value="64" min="8" max="256" style="width:60px" /></label>
+      <label><span id="lrILbl">Lernrate</span> <input type="number" id="lrIInput" value="0.003" min="0.0001" max="0.1" step="0.001" style="width:70px" /></label>
+      <div class="expl" id="imgExpl" style="margin-top:8px;"></div>
+      <div style="margin-top:8px; display:flex; gap:8px;">
+        <button id="trainIBtn" class="ok">MLP trainieren</button>
+        <button id="stopIBtn" disabled>Stop</button>
+        <button id="resetIBtn" class="warn" disabled>Bildraum-MLP zurücksetzen</button>
+      </div>
+      <div class="metric" id="trainIStatus" style="margin-top:8px; max-width:280px;">Metall zeichnen, dann trainieren.</div>
+      <div style="margin-top:8px;">
+        <canvas id="lossICanvas" width="300" height="90"></canvas>
+        <div class="metric" id="lossILbl">Loss-Verlauf (log-Skala), MSE gegen das saubere Bild</div>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <div>
+        <div class="metric" id="trainImgSinoLbl" style="margin-bottom:4px;"></div>
+        <canvas id="trainImgSinoCanvas" width="512" height="512"></canvas>
+        <div class="status" id="trainImgSinoStatus"></div>
+      </div>
+      <div>
+        <div class="metric" id="trainImgReconLbl" style="margin-bottom:4px;"></div>
+        <canvas id="trainImgReconCanvas" width="512" height="512"></canvas>
+        <div class="status" id="trainImgReconStatus"></div>
+      </div>
+    </div>
+
   <div class="panel" id="trainSinoPanel">
     <div style="min-width:300px; max-width:430px;">
       <h2 id="p4Title" style="font-size:0.8rem;color:#f1f5f9;font-weight:600;margin:0 0 8px;">4 · MLP-Training im Sinogramm-Raum (Spuren auffüllen)</h2>
@@ -137,41 +186,7 @@
         <div class="status" id="trainSReconStatus"></div>
       </div>
     </div>
-  </div>
-</div>
 
-<div class="row">
-  <div class="panel" id="trainImgPanel">
-    <div style="min-width:300px; max-width:430px;">
-      <h2 id="p5Title" style="font-size:0.8rem;color:#f1f5f9;font-weight:600;margin:0 0 8px;">5 · MLP-Training im Bildraum (Artefakte direkt korrigieren)</h2>
-      <label><span id="epochsILbl">Epochen</span> <input type="number" id="epochsIInput" value="20" min="5" max="300" style="width:60px" /></label>
-      <label><span id="hiddenILbl">Hidden</span> <input type="number" id="hiddenIInput" value="64" min="8" max="256" style="width:60px" /></label>
-      <label><span id="lrILbl">Lernrate</span> <input type="number" id="lrIInput" value="0.003" min="0.0001" max="0.1" step="0.001" style="width:70px" /></label>
-      <div class="expl" id="imgExpl" style="margin-top:8px;"></div>
-      <div style="margin-top:8px; display:flex; gap:8px;">
-        <button id="trainIBtn" class="ok">MLP trainieren</button>
-        <button id="stopIBtn" disabled>Stop</button>
-        <button id="resetIBtn" class="warn" disabled>Bildraum-MLP zurücksetzen</button>
-      </div>
-      <div class="metric" id="trainIStatus" style="margin-top:8px; max-width:280px;">Metall zeichnen, dann trainieren.</div>
-      <div style="margin-top:8px;">
-        <canvas id="lossICanvas" width="300" height="90"></canvas>
-        <div class="metric" id="lossILbl">Loss-Verlauf (log-Skala), MSE gegen das saubere Bild</div>
-      </div>
-    </div>
-    <div style="display:flex; flex-direction:column; gap:10px;">
-      <div>
-        <div class="metric" id="trainImgSinoLbl" style="margin-bottom:4px;"></div>
-        <canvas id="trainImgSinoCanvas" width="512" height="512"></canvas>
-        <div class="status" id="trainImgSinoStatus"></div>
-      </div>
-      <div>
-        <div class="metric" id="trainImgReconLbl" style="margin-bottom:4px;"></div>
-        <canvas id="trainImgReconCanvas" width="512" height="512"></canvas>
-        <div class="status" id="trainImgReconStatus"></div>
-      </div>
-    </div>
-  </div>
 </div>
 
 <div id="zoomPopup" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.9); z-index:50; align-items:center; justify-content:center;">
@@ -222,10 +237,10 @@ const L = {
     trainStatusDoneImg: 'Bildraum-Training fertig · finaler Loss ≈ {l}',
     trainProgressImg: 'Epoche {e}/{t} · Loss ≈ {l} · {n} Bildpixel',
     reconStatusImg: 'Bildraum-MLP · RMSE im Bild: {b} → {a}',
-    domainExpl: '<b>Wie das MLP wirkt – zwei Wege:</b> <b>(a) Sinogramm-Raum:</b> Das Sinogramm ist die Rohmessung (Detektorposition × Winkel). Wo der Röntgenstrahl Metall trifft, kollabiert die Messung; diese Spuren werden gelöscht. Das MLP erhält für jedes gelöschte Spurpixel 17 Merkmale aus der intakten Nachbarschaft (Position, Winkel, Spurbreite, Randabstände, je 5 Werte links/rechts der Spur) und lernt den plausiblen Wert des sauberen Sinogramms vorherzusagen — supervised am Ground Truth ohne Metall. Nach dem Auffüllen rekonstruiert die FBP das Bild; die Artefakte verschwinden, weil ihre Ursache in der Messung behoben wurde. <b>(b) Bildraum:</b> Das zweite MLP arbeitet direkt im rekonstruierten, artefaktreichen Bild. Für jedes Pixel nimmt es 17 Merkmale aus einer lokalen Nachbarschaft (Pixelwert, Kreuz-Nachbarn r = 1, 2, 4, zwei Ringmittel, Metallmaske und Metallanteil im Umkreis, Position) und lernt den Wert des sauberen Bildes zuzuordnen (Ground Truth: FBP des sauberen Sinogramms). Nach dem Training überschreibt es jedes Pixel durch seine Vorhersage — Streifen und Schatten werden direkt im Bild geglättet, ohne dass das Sinogramm angefasst wird. Unterschied: (a) korrigiert die Messung, die Physik bleibt konsistent, und die Rekonstruktion wird durch die FBP selbst sauber; (b) korrigiert das Ergebnis, ist robuster gegen Modellfehler im Sinogramm, kann aber Feinstruktur wegglätten und weiß nicht, dass Metall dort lag — hier lernt es auch, die Metallschatten durch gewebeähnliche Werte zu ersetzen.',
+    domainExpl: '<b>How it works in the sinogram domain:</b> The sinogram is the raw measurement (detector position × angle). Where the X-ray hits metal the measurement collapses; those traces are deleted (thin green outline in the sinogram above). For every deleted trace pixel the MLP receives 17 features from the intact surroundings (position, angle, trace width, distances to the trace edges, 5 values left/right of the trace) and learns to predict the plausible value of the clean sinogram, supervised on the metal-free ground truth. After the inpainting, FBP reconstructs the image; the artifacts vanish because their cause was fixed in the measurement. The correction stays physically consistent, and the trained MLP can be continued on other images with the continual-learning strategies.',
     resetModel: 'MLP zurücksetzen',
     p1Title: '1 · Bild (hier Metall zeichnen)',
-    imgStatus: 'Ziehen zum Zeichnen von Metall (orange). Bilder können auch hierher gezogen werden.',
+    imgStatus: 'Pick a metal above, then drag on the image to draw it (orange). Images can also be dropped here.',
     sinoTitleA: '2 · Sinogramm (rot = Metallspuren)',
     sinoTitleC: '2 · Sinogramm (MLP-korrigiert, dünne rote Linie = Begrenzung der aufgefüllten Spuren)',
     sinoStatus: 'Vertikal: Projektionswinkel 0–179°, horizontal: Detektorposition. Polychromatisches Modell: 120-kVp-Spektrum, energieabhängige Schwächung von Gewebe und Metall — Strahlhärtung erzeugt die dunklen Auslöschungsbänder zwischen benachbarten Metallstücken (und Cupping im Weichteil). Quantenrauschen (Poisson-Statistik) ergibt sich aus der eingestellten mAs-Zahl; die MonoE-Checkbox bestrahlt monoenergetisch mit der am kVp-Slider eingestellten Energie — Strahlhärtung, Cupping und Auslöschungsbänder verschwinden.',
@@ -253,9 +268,9 @@ const L = {
     p5Title: '5 · MLP-Training im Bildraum (Artefakte direkt korrigieren)',
     lossSLbl: 'Loss-Verlauf (log-Skala), MSE gegen das saubere Sinogramm',
     lossILbl: 'Loss-Verlauf (log-Skala), MSE gegen das saubere Bild',
-    trainSinoLbl: 'Korrigiertes Sinogramm — rote Maske (transparent) = gelöschte Metallspuren; die MLP-Vorhersage scheint durch',
+    trainSinoLbl: 'Corrected sinogram — thin green line = deleted metal traces; the MLP prediction fills them in live',
     trainSReconLbl: 'FBP-Rekonstruktion des korrigierten Sinogramms',
-    trainImgSinoLbl: 'Rückprojektion des Bildraum-Ergebnisses (Radon des korrigierten Bildes)',
+    trainImgSinoLbl: 'Back-projection of the image-domain result (Radon of the corrected image) — thin blue line = metal traces',
     trainImgReconLbl: 'Korrigiertes Bild (Bildraum-MLP)',
     notTrainedYet: 'noch nicht trainiert',
     imgSinoStatus: 'Radon-Projektion des Bildraum-korrigierten Bildes',
@@ -263,7 +278,10 @@ const L = {
     resetSBtnInvalidated: 'Sinogramm-MLP und Datenbank zurückgesetzt — neues Training möglich.',
     resetIBtnInvalidated: 'Bildraum-MLP zurückgesetzt — neues Training möglich.',
     trainStatusContImg: 'Bildraum-Training wird fortgesetzt ({n} Bildpixel, naiv auf dem aktuellen Bild) …',
-    imgExpl: '<b>Bildraum-MLP:</b> arbeitet direkt im rekonstruierten, artefaktreichen Bild. Für jedes Pixel nimmt es 17 Merkmale aus der lokalen Nachbarschaft (Pixelwert, Kreuz-Nachbarn r = 1, 2, 4, zwei Ringmittel, Metallmaske und Metallanteil im Umkreis, Position) und lernt den Wert des sauberen Bildes zuzuordnen (Ground Truth: FBP des sauberen Sinogramms). Nach dem Training ersetzt es jedes Pixel durch seine Vorhersage. Es ist ein eigenständiges Modell, unabhängig vom Sinogramm-MLP, und kann naiv auf dem jeweils aktuellen Bild weitertrainiert werden.',
+    metalLbl: 'Metall',
+    metals: ['Titan', 'Stahl (Edelstahl)', 'Kobalt-Chrom (Implantate)', 'Gold (Zahnfüllungen)', 'Kupfer (EKG-Elektroden)', 'Aluminium (Schiene/Folie)'],
+    tabS: 'Sinogramm-MLP', tabI: 'Bildraum-MLP',
+    imgExpl: '<b>How it works in the image domain:</b> The image-domain MLP operates directly on the reconstructed, artifact-laden image. For every pixel it takes 17 features from a local neighbourhood (pixel value, cross neighbours r = 1, 2, 4, two ring means, metal mask and metal fraction nearby, position) and learns to map to the clean image value (ground truth: FBP of the clean sinogram). After training it replaces every pixel with its prediction — streaks and shadows are smoothed directly in the image, without touching the sinogram. It is more robust against modelling errors in the sinogram, but may smooth fine detail and never knew the metal was there — here it also learns to replace the metal shadows with tissue-like values. The thin blue outline in the sinogram above marks where the traces of this corrected image lie.',
     zoomHint: 'Zoom-Rahmen in eines der Sinogramme oder Bilder aufziehen, um genau diese Stelle vergrößert in allen Ansichten zu vergleichen.',
     zoomClose: 'Schließen',
     popupSinoTitle: 'Sinogramm-Vergleich (Ausschnitt)',
@@ -313,10 +331,10 @@ const L = {
     trainStatusDoneImg: 'Image-domain training finished · final loss ≈ {l}',
     trainProgressImg: 'Epoch {e}/{t} · loss ≈ {l} · {n} image pixels',
     reconStatusImg: 'Image-domain MLP · RMSE in the image: {b} → {a}',
-    domainExpl: '<b>How the MLP works — two routes:</b> <b>(a) Sinogram domain:</b> The sinogram is the raw measurement (detector position × angle). Where the X-ray hits metal the measurement collapses; those traces are deleted. For every deleted trace pixel the MLP receives 17 features from the intact surroundings (position, angle, trace width, distances to the trace edges, 5 values left/right of the trace) and learns to predict the plausible value of the clean sinogram — supervised on the metal-free ground truth. After the inpainting, FBP reconstructs the image; artifacts vanish because their cause was fixed in the measurement. <b>(b) Image domain:</b> The second MLP operates directly on the reconstructed, artifact-laden image. For every pixel it takes 17 features from a local neighbourhood (pixel value, cross neighbours r = 1, 2, 4, two ring means, metal mask and metal fraction nearby, position) and learns to map to the clean image value (ground truth: FBP of the clean sinogram). After training it replaces every pixel with its prediction — streaks and shadows are smoothed directly in the image, without touching the sinogram. Difference: (a) corrects the measurement, keeping physics consistent, and the reconstruction becomes clean through FBP itself; (b) corrects the result, is more robust against modelling errors in the sinogram, but may smooth fine detail and never knew the metal was there — here it also learns to replace the metal shadows with tissue-like values.',
+    domainExpl: '<b>How it works in the sinogram domain:</b> The sinogram is the raw measurement (detector position × angle). Where the X-ray hits metal the measurement collapses; those traces are deleted (thin green outline in the sinogram above). For every deleted trace pixel the MLP receives 17 features from the intact surroundings (position, angle, trace width, distances to the trace edges, 5 values left/right of the trace) and learns to predict the plausible value of the clean sinogram, supervised on the metal-free ground truth. After the inpainting, FBP reconstructs the image; the artifacts vanish because their cause was fixed in the measurement. The correction stays physically consistent, and the trained MLP can be continued on other images with the continual-learning strategies.',
     resetModel: 'Reset MLP',
     p1Title: '1 · Image (draw metal here)',
-    imgStatus: 'Drag to draw metal (orange). Images can also be dropped here.',
+    imgStatus: 'Pick a metal above, then drag on the image to draw it (orange). Images can also be dropped here.',
     sinoTitleA: '2 · Sinogram (red = metal traces)',
     sinoTitleC: '2 · Sinogram (MLP-corrected, thin red line = boundary of the filled traces)',
     sinoStatus: 'Vertical: projection angle 0–179°, horizontal: detector position. Polychromatic model: 120-kVp spectrum with energy-dependent attenuation of tissue and metal — beam hardening produces the dark extinction bands between adjacent metal pieces (and cupping in soft tissue). Quantum noise (Poisson statistics) follows from the set mAs value; the MonoE checkbox irradiates monoenergetically at the energy set on the kVp slider — beam hardening, cupping and extinction bands disappear.',
@@ -344,9 +362,9 @@ const L = {
     p5Title: '5 · MLP training in the image domain (correcting artifacts directly)',
     lossSLbl: 'Loss curve (log scale), MSE against the clean sinogram',
     lossILbl: 'Loss curve (log scale), MSE against the clean image',
-    trainSinoLbl: 'Corrected sinogram — red (translucent) mask = deleted metal traces; the MLP prediction shows through',
+    trainSinoLbl: 'Corrected sinogram — thin green line = deleted metal traces; the MLP prediction fills them in live',
     trainSReconLbl: 'FBP reconstruction of the corrected sinogram',
-    trainImgSinoLbl: 'Back-projection of the image-domain result (Radon of the corrected image)',
+    trainImgSinoLbl: 'Back-projection of the image-domain result (Radon of the corrected image) — thin blue line = metal traces',
     trainImgReconLbl: 'Corrected image (image-domain MLP)',
     notTrainedYet: 'not trained yet',
     imgSinoStatus: 'Radon projection of the image-domain-corrected image',
@@ -354,7 +372,10 @@ const L = {
     resetSBtnInvalidated: 'Sinogram MLP and dataset bank reset — ready for a new training.',
     resetIBtnInvalidated: 'Image-domain MLP reset — ready for a new training.',
     trainStatusContImg: 'Image-domain training continues ({n} image pixels, naively on the current image) …',
-    imgExpl: '<b>Image-domain MLP:</b> operates directly on the reconstructed, artifact-laden image. For every pixel it takes 17 features from the local neighbourhood (pixel value, cross neighbours r = 1, 2, 4, two ring means, metal mask and metal fraction nearby, position) and learns to map to the clean image value (ground truth: FBP of the clean sinogram). After training it replaces every pixel with its prediction. It is a separate model, independent of the sinogram MLP, and can be continued naively on whichever image is currently loaded.',
+    metalLbl: 'Metal',
+    metals: ['Titanium', 'Stainless steel', 'Cobalt-chromium (implants)', 'Gold (dental fillings)', 'Copper (ECG electrodes)', 'Aluminium (splint/foil)'],
+    tabS: 'Sinogram MLP', tabI: 'Image-domain MLP',
+    imgExpl: '<b>How it works in the image domain:</b> The image-domain MLP operates directly on the reconstructed, artifact-laden image. For every pixel it takes 17 features from a local neighbourhood (pixel value, cross neighbours r = 1, 2, 4, two ring means, metal mask and metal fraction nearby, position) and learns to map to the clean image value (ground truth: FBP of the clean sinogram). After training it replaces every pixel with its prediction — streaks and shadows are smoothed directly in the image, without touching the sinogram. It is more robust against modelling errors in the sinogram, but may smooth fine detail and never knew the metal was there — here it also learns to replace the metal shadows with tissue-like values. The thin blue outline in the sinogram above marks where the traces of this corrected image lie.',
     zoomHint: 'Drag a zoom frame in one of the sinograms or images to compare exactly that spot, magnified, across all views.',
     zoomClose: 'Close',
     popupSinoTitle: 'Sinogram comparison (detail)',
@@ -400,12 +421,23 @@ function tf(key, vars) {
 // ============================================================
 const DISP = 512;
 const NANG = 180;
-const METAL_MU = 6.0;
+// Auswahlbare Metalle: mu = Basis-Schwächung (relativ, kalibriert auf Titan),
+// w = Compton-Anteil (Rest: Photoeffekt ~E^-3)
+const METALS = [
+  { mu: 6.0, w: 0.25 },   // Titan
+  { mu: 7.2, w: 0.28 },   // Stahl (Edelstahl)
+  { mu: 8.2, w: 0.30 },   // Kobalt-Chrom
+  { mu: 15.0, w: 0.18 },  // Gold
+  { mu: 9.5, w: 0.30 },   // Kupfer
+  { mu: 3.0, w: 0.35 },   // Aluminium
+];
 const TRACE_EPS = 0.08;
 
 let P = 256;
 let img512 = null;
 let metal512 = new Float32Array(DISP * DISP);
+let metalType512 = new Uint8Array(DISP * DISP);  // Metallindex pro Pixel
+let curMetalType = 0;                              // aktuell gewähltes Metall
 let cleanSino = null;
 let sino = null;
 let traceMask = null;
@@ -593,6 +625,18 @@ function downsampleGray(src512, m) {
   }
   return out;
 }
+function downsampleMaskType(m, t) {   // Maske nur des Metalls t (Typ pro Pixel)
+  const f = DISP / m, out = new Uint8Array(m * m), q = f * f * 0.25;
+  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+    let s = 0;
+    for (let yy = 0; yy < f; yy++) for (let xx = 0; xx < f; xx++) {
+      const i = (y * f + yy) * DISP + x * f + xx;
+      if (metal512[i] > 0.5 && metalType512[i] === t) s++;
+    }
+    out[y * m + x] = s > q ? 1 : 0;
+  }
+  return out;
+}
 function downsampleMask(src512, m) {
   const f = DISP / m, out = new Uint8Array(m * m), q = f * f * 0.25;
   for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
@@ -607,6 +651,7 @@ function downsampleMask(src512, m) {
 
 function resetPipeline() {
   metal512.fill(0);
+  metalType512.fill(0);
   recomputeClean();
   scheduleUpdate(true);
 }
@@ -652,8 +697,9 @@ function muWaterRel(E) {   // Gewebe (Wasser-Fit an Literaturwerte)
   const muW = E => 0.0145 + 0.0868 * Math.exp(-E / 22.6);
   return muW(E) / muW(PEFF);
 }
-function muMetalRel(E) {   // Metall: Photoeffekt (~E^-3) + Compton-Anteil
-  return METAL_MU * ((1 - BH_W) * Math.pow(PEFF / E, 3) + BH_W * (PEFF / E));
+function muMetalRelT(E, t) {  // Metall t: Photoeffekt (~E^-3) + Compton-Anteil
+  const M = METALS[t];
+  return M.mu * ((1 - M.w) * Math.pow(PEFF / E, 3) + M.w * (PEFF / E));
 }
 function currentKvp() { return +document.getElementById('kvpSlider').value; }
 
@@ -668,7 +714,11 @@ function buildPoly(kVp) {    // Kramers-Kontinuum bis kVp, Al-Vorfilterung
   for (let k = 0; k < ws.length; k++) {
     POLY_S.push(ws[k] / sSum);
     POLY_FT.push(muWaterRel(energies[k]));
-    POLY_FM.push(muMetalRel(energies[k]));
+  }
+  for (let t = 0; t < METALS.length; t++) {          // pro Metall ein Satz Koeffizienten
+    const fm = new Float32Array(ws.length);
+    for (let k = 0; k < ws.length; k++) fm[k] = muMetalRelT(energies[k], t);
+    POLY_FM.push(fm);
   }
 }
 buildPoly(120);
@@ -700,21 +750,31 @@ function updateConsoleInfo() {
 
 // Gemessenes Sinogramm: polychromatische Intensitaet + optionale
 // Poisson-Zaehlung -> Ruecktransform per ln, wie die CT-Konsole.
-function computeMeasuredSino(projT, projM) {
+function computeMeasuredSino(projT, metalProjs) {
   const N0 = photonCount(currentMas());
   const nE = POLY_S.length;
+  const nCh = metalProjs ? metalProjs.length : 0;   // ein Kanal pro vorhandenem Metall
   const out = new Float32Array(projT.length);
   for (let i = 0; i < out.length; i++) {
     const xt = Math.max(0, projT[i]) / sinoScale;          // Gewebeintegral (normiert)
-    const xm = projM ? Math.max(0, projM[i]) * METAL_MU / sinoScale : 0; // Metallintegral
     let I;
     if (monoE) {                                            // monoenergetisch @ Slider-Energie
       const E = currentKvp();                               // keV (Checkbox: Strahlqualitaet)
-      I = Math.exp(-(muWaterRel(E) * xt + muMetalRel(E) * xm));
+      let xm = 0;
+      for (let c = 0; c < nCh; c++) {
+        const ch = metalProjs[c];
+        xm += muMetalRelT(E, ch.t) * Math.max(0, ch.proj[i]) * METALS[ch.t].mu / sinoScale;
+      }
+      I = Math.exp(-(muWaterRel(E) * xt + xm));
     } else {                                                // polychromatisch: Strahlhärtung
       I = 0;
       for (let k = 0; k < nE; k++) {
-        I += POLY_S[k] * Math.exp(-(POLY_FT[k] * xt + POLY_FM[k] * xm));
+        let xm = 0;
+        for (let c = 0; c < nCh; c++) {
+          const ch = metalProjs[c];
+          xm += POLY_FM[ch.t][k] * Math.max(0, ch.proj[i]) * METALS[ch.t].mu / sinoScale;
+        }
+        I += POLY_S[k] * Math.exp(-(POLY_FT[k] * xt + xm));
       }
     }
     let n = N0 * I + Math.sqrt(N0 * I) * (noiseG ? noiseG[i] : 0); // Poisson-Zaehlung
@@ -734,16 +794,26 @@ function updateAll() {
   for (let i = 0; i < maskP.length; i++) if (maskP[i]) { hasMetal = true; break; }
 
   traceMask = new Uint8Array(NANG * P);
-  let metalProjArr = null;
+  let metalProjs = null;                    // pro vorhandenem Metall ein Projektionskanal
   if (hasMetal) {
-    metalProjArr = new Float32Array(NANG * P);
-    radon(maskP, P, metalProjArr);          // Metallmaske separat projizieren
+    const metalProjAll = new Float32Array(NANG * P);
+    radon(maskP, P, metalProjAll);          // Gesamtmaske separat projizieren -> Spuren
     for (let i = 0; i < traceMask.length; i++) {
-      if (metalProjArr[i] > TRACE_EPS) traceMask[i] = 1;
+      if (metalProjAll[i] > TRACE_EPS) traceMask[i] = 1;
+    }
+    const present = new Set();
+    for (let i = 0; i < metalType512.length; i++)
+      if (metal512[i] > 0.5) present.add(metalType512[i]);
+    metalProjs = [];
+    for (const t of present) {
+      const mMask = downsampleMaskType(P, t);
+      const proj = new Float32Array(NANG * P);
+      radon(mMask, P, proj);
+      metalProjs.push({ t, proj });
     }
   }
   // Polychromatische Messung (Strahlhärtung) + Quantenrauschen
-  sino = computeMeasuredSino(cleanSino, metalProjArr);
+  sino = computeMeasuredSino(cleanSino, metalProjs);
   recon = new Float32Array(P * P);
   fbp(sino, P, recon);
 
@@ -754,12 +824,28 @@ function updateAll() {
     : t('traceInfoNone');
 
   drawImagePanel();
-  drawSinoPanel(sino, traceMask, document.getElementById('sinoCanvas'), 'solid');
+  drawSinoPanel(sino, traceMask, document.getElementById('sinoCanvas'), 'red');
   drawReconPanel(recon, document.getElementById('reconCanvas'));
   document.getElementById('trainSBtn').disabled = traceCount === 0 || training;
   document.getElementById('trainIBtn').disabled = traceCount === 0 || training;
-  refreshSinoOutputs(false);
+  // Logik: Metall entfernt -> alte MLP-Ausgaben verwerfen (alte Spuren verschwinden).
+  // Metall vorhanden & MLP trainiert -> sofort auf die AKTUELLEN Spuren anwenden
+  // (Bildraum-Anwendung gedrosselt, damit das Zeichnen fluessig bleibt).
+  if (traceCount === 0) { corrSinoCache = null; reconImgCorr = null; }
+  const nowMs = performance.now();
+  if (traceCount > 0 && mlpImg && (!reconImgCorr || nowMs - lastAutoImg > 500)) {
+    lastAutoImg = nowMs;
+    applyImageModel();
+  }
+  refreshSinoOutputs(traceCount > 0 && !!mlp);
   refreshImgOutputs(false);
+  if (traceCount === 0) {
+    const nm = t('reconStatusNoMetal');
+    document.getElementById('trainSinoStatus').textContent = nm;
+    document.getElementById('trainSReconStatus').textContent = nm;
+    document.getElementById('trainImgSinoStatus').textContent = nm;
+    document.getElementById('trainImgReconStatus').textContent = nm;
+  }
 }
 
 // ---------- Ausgabe-Refresh der beiden Trainingsbereiche ----------
@@ -791,17 +877,17 @@ function computeCorrectedSino() {
 function refreshSinoOutputs(compute) {
   const sinoCv = document.getElementById('trainSinoCanvas');
   const recCv = document.getElementById('trainSReconCanvas');
-  if (!mlp || compute) {
+  if (compute || (mlp && !corrSinoCache)) {
     const r = mlp ? computeCorrectedSino() : null;
     if (!r) {
-      drawSinoPanel(sino, traceMask, sinoCv, 'trans');
+      drawSinoPanel(sino, traceMask, sinoCv, 'green');
       drawReconPanel(recon, recCv);
       document.getElementById('trainSinoStatus').textContent = t('notTrainedYet');
       document.getElementById('trainSReconStatus').textContent = t('notTrainedYet');
       return;
     }
     corrSinoCache = r.corr;
-    drawSinoPanel(r.corr, traceMask, sinoCv, 'trans');
+    drawSinoPanel(r.corr, traceMask, sinoCv, 'green');
     const rc = new Float32Array(P * P);
     fbp(r.corr, P, rc);
     drawReconPanel(rc, recCv);
@@ -811,8 +897,8 @@ function refreshSinoOutputs(compute) {
       tf('reconStatusCorr', { b: r.rmseB, a: r.rmseA });
     return;
   }
-  // ohne Neuberechnung nur neu zeichnen, wenn Daten vorliegen
-  if (corrSinoCache) drawSinoPanel(corrSinoCache, traceMask, sinoCv, 'trans');
+  if (corrSinoCache) { drawSinoPanel(corrSinoCache, traceMask, sinoCv, 'green'); return; }
+  drawSinoPanel(sino, traceMask, sinoCv, 'green');   // noch nichts korrigiert
 }
 
 function refreshImgOutputs(compute) {
@@ -822,7 +908,7 @@ function refreshImgOutputs(compute) {
     drawReconPanel(recon, recCv);
     const rtmp = new Float32Array(NANG * P);
     radon(recon, P, rtmp);
-    drawSinoPanel(rtmp, traceMask, sinoCv, 'trans');
+    drawSinoPanel(rtmp, traceMask, sinoCv, 'blue');
     document.getElementById('trainImgSinoStatus').textContent = t('notTrainedYet');
     document.getElementById('trainImgReconStatus').textContent = t('notTrainedYet');
     return;
@@ -832,7 +918,7 @@ function refreshImgOutputs(compute) {
   drawReconPanel(reconImgCorr, recCv);
   const rtmp = new Float32Array(NANG * P);
   radon(reconImgCorr, P, rtmp);
-  drawSinoPanel(rtmp, traceMask, sinoCv, 'trans');
+  drawSinoPanel(rtmp, traceMask, sinoCv, 'blue');
   document.getElementById('trainImgReconStatus').textContent = imageRmseText();
   document.getElementById('trainImgSinoStatus').textContent = t('imgSinoStatus');
 }
@@ -857,35 +943,46 @@ function drawImagePanel() {
   imgCtx.putImageData(imgData, 0, 0);
 }
 
-// maskStyle: 'solid' = rote Vollmaske (Referenz), 'trans' = halbtransparente
-// rote Maske, unter der die (ersetzten) Daten durchscheinen.
-function drawSinoPanel(s, mask, canvas, maskStyle) {
+// lineColor: 'red' (Messung) | 'green' (Sinogramm-MLP) | 'blue' (Bildraum-MLP).
+// Statt Vollmaske nur eine sehr duenne, halbtransparente Umrisslinie der Spuren;
+// die (korrigierten) Daten scheinen uneingeschraenkt durch.
+const SINO_LINE = {
+  red:   [255, 40, 40],
+  green: [40, 220, 80],
+  blue:  [80, 140, 255],
+};
+function drawSinoPanel(s, mask, canvas, lineColor) {
   const n = P;
   const tmp = document.createElement('canvas');
   tmp.width = n; tmp.height = NANG;
   const tctx = tmp.getContext('2d');
   const td = tctx.createImageData(n, NANG);
   const dd = td.data;
-  const trans = maskStyle === 'trans';
+  const col = SINO_LINE[lineColor] || SINO_LINE.red;
+  const A = 0.5;                       // Linie halbtransparent ueber den Daten
   for (let a = 0; a < NANG; a++) for (let j = 0; j < n; j++) {
     const i = a * n + j, p = i * 4;
     const v = Math.max(0, Math.min(1, s[i] / (sinoScale * 1.15))) * 255;
-    dd[p] = v; dd[p + 1] = v; dd[p + 2] = v;
+    let r = v, g = v, b = v;
     if (mask && mask[i]) {
-      if (!trans) { dd[p] = 255; dd[p + 1] = 40; dd[p + 2] = 40; }
-      else {                      // Rot mit ~35 % Alpha ueber den Daten
-        dd[p] = 0.65 * v + 0.35 * 255;
-        dd[p + 1] = 0.65 * v + 0.35 * 40;
-        dd[p + 2] = 0.65 * v + 0.35 * 40;
+      // sehr duenne Umrisslinie: Spurpixel mit mindestens einem freien Nachbarn
+      const edge =
+        (j > 0 && !mask[i - 1]) || (j < n - 1 && !mask[i + 1]) ||
+        (a > 0 && !mask[i - n]) || (a < NANG - 1 && !mask[i + n]);
+      if (edge) {
+        r = (1 - A) * v + A * col[0];
+        g = (1 - A) * v + A * col[1];
+        b = (1 - A) * v + A * col[2];
       }
     }
-    dd[p + 3] = 255;
+    dd[p] = r; dd[p + 1] = g; dd[p + 2] = b; dd[p + 3] = 255;
   }
   tctx.putImageData(td, 0, 0);
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(tmp, 0, 0, 512, 512);
 }
+
 
 function drawReconPanel(r, canvas) {
   const n = P;
@@ -928,7 +1025,10 @@ function paintMetal(x, y) {
   const y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(DISP - 1, Math.ceil(y + r));
   for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
     const dx = xx - x, dy = yy - y;
-    if (dx * dx + dy * dy <= r2) metal512[yy * DISP + xx] = 1;
+    if (dx * dx + dy * dy <= r2) {
+      metal512[yy * DISP + xx] = 1;
+      metalType512[yy * DISP + xx] = curMetalType;
+    }
   }
   dirty = true;
 }
@@ -1231,6 +1331,7 @@ let corrSinoCache = null;            // zuletzt berechnetes korrigiertes Sinogra
 const trS = { epoch: 0, total: 1, step: 0, spe: 1 };
 const trI = { epoch: 0, total: 1, step: 0, spe: 1 };
 let livePrevT = 0, liveFbpT = 0, liveImgT = 0;
+let lastAutoImg = 0;               // Drossel: automatische Bildraum-Anwendung waehrend des Zeichnens
 
 function drawLoss(canvasId, hist) {
   const c = document.getElementById(canvasId), ctx = c.getContext('2d');
@@ -1287,7 +1388,7 @@ function renderLiveSino(now) {
   const rmseAfter = Math.sqrt(seAfter / Math.max(1, cnt)) / sinoScale;
   const liveTxt = tf('reconStatusCorr',
     { b: rmseBefore.toFixed(3), a: rmseAfter.toFixed(3) });
-  drawSinoPanel(corr, traceMask, document.getElementById('trainSinoCanvas'), 'trans');
+  drawSinoPanel(corr, traceMask, document.getElementById('trainSinoCanvas'), 'green');
   document.getElementById('trainSinoStatus').textContent = liveTxt;
   if (now - liveFbpT > 400) {
     liveFbpT = now;
@@ -1307,7 +1408,7 @@ function renderLiveImg(now) {
   document.getElementById('trainImgReconStatus').textContent = imageRmseText();
   const rt = new Float32Array(NANG * P);
   radon(reconImgCorr, P, rt);
-  drawSinoPanel(rt, traceMask, document.getElementById('trainImgSinoCanvas'), 'trans');
+  drawSinoPanel(rt, traceMask, document.getElementById('trainImgSinoCanvas'), 'blue');
   document.getElementById('trainImgSinoStatus').textContent = t('imgSinoStatus');
 }
 
@@ -1510,7 +1611,7 @@ function offCanvas() {
 function renderPopupSource(src) {
   if (src === 'sinoMeas') {
     const c = offCanvas();
-    drawSinoPanel(sino, traceMask, c, 'solid');
+    drawSinoPanel(sino, traceMask, c, 'red');
     return c;
   }
   if (src === 'sinoMLP') {
@@ -1518,7 +1619,7 @@ function renderPopupSource(src) {
     if (!corr && mlp) { const r = computeCorrectedSino(); if (r) { corr = r.corr; corrSinoCache = corr; } }
     if (!corr) return null;
     const c = offCanvas();
-    drawSinoPanel(corr, traceMask, c, 'trans');
+    drawSinoPanel(corr, traceMask, c, 'green');
     return c;
   }
   if (src === 'sinoImg') {
@@ -1526,7 +1627,7 @@ function renderPopupSource(src) {
     const rt = new Float32Array(NANG * P);
     radon(reconImgCorr, P, rt);
     const c = offCanvas();
-    drawSinoPanel(rt, traceMask, c, 'trans');
+    drawSinoPanel(rt, traceMask, c, 'blue');
     return c;
   }
   if (src === 'imgOrig') return imgCanvas;
@@ -1639,6 +1740,9 @@ function renderStaticTexts() {
   document.getElementById('phantomBtn').textContent = t('phantom');
   document.getElementById('resLbl').textContent = t('resLbl');
   document.getElementById('brushLbl').textContent = t('brushLbl');
+  document.getElementById('metalLbl').textContent = t('metalLbl');
+  document.getElementById('tabSBtn').textContent = t('tabS');
+  document.getElementById('tabIBtn').textContent = t('tabI');
   document.getElementById('kvpLbl').textContent = t('kvpLbl');
   document.getElementById('maLbl').textContent = t('maLbl');
   document.getElementById('msLbl').textContent = t('msLbl');
@@ -1696,6 +1800,18 @@ function renderStaticTexts() {
   });
   resSel.value = keepRes;
 
+  // Metall-Select
+  const mSel = document.getElementById('metalSel');
+  const keepMetal = mSel.value || '0';
+  mSel.innerHTML = '';
+  t('metals').forEach((name, idx) => {
+    const o = document.createElement('option');
+    o.value = String(idx); o.textContent = name;
+    mSel.appendChild(o);
+  });
+  mSel.value = keepMetal;
+  curMetalType = +mSel.value;
+
   // Strategie-Select
   const sel = document.getElementById('strategySel');
   const keepStrat = sel.value || 'naive';
@@ -1751,6 +1867,7 @@ imgCanvas.addEventListener('drop', e => {
 document.getElementById('phantomBtn').addEventListener('click', loadPhantom);
 document.getElementById('clearMetalBtn').addEventListener('click', () => {
   metal512.fill(0);
+  metalType512.fill(0);
   scheduleUpdate(true);
 });
 document.getElementById('resSel').addEventListener('change', e => {
@@ -1794,6 +1911,8 @@ document.getElementById('resetSBtn').addEventListener('click', () => {
   updateTrainBtnLabels();
   document.getElementById('trainSStatus').textContent = t('resetSBtnInvalidated');
   refreshSinoOutputs(false);
+  document.getElementById('trainSinoStatus').textContent = t('notTrainedYet');
+  document.getElementById('trainSReconStatus').textContent = t('notTrainedYet');
 });
 // Training: Bildraum
 document.getElementById('trainIBtn').addEventListener('click', startImgTraining);
@@ -1806,6 +1925,22 @@ document.getElementById('resetIBtn').addEventListener('click', () => {
   refreshImgOutputs(false);
 });
 document.getElementById('strategySel').addEventListener('change', updateStrategyExpl);
+document.getElementById('metalSel').addEventListener('change', e => {
+  curMetalType = +e.target.value;
+});
+// Mobile-Reiter: nur einer der beiden Trainingsbereiche sichtbar
+function setTrainTab(which) {
+  const sp = document.getElementById('trainSinoPanel');
+  const ip = document.getElementById('trainImgPanel');
+  const bs = document.getElementById('tabSBtn');
+  const bi = document.getElementById('tabIBtn');
+  if (which === 's') { sp.classList.remove('off'); ip.classList.add('off'); }
+  else { ip.classList.remove('off'); sp.classList.add('off'); }
+  bs.classList.toggle('active', which === 's');
+  bi.classList.toggle('active', which === 'i');
+}
+document.getElementById('tabSBtn').addEventListener('click', () => setTrainTab('s'));
+document.getElementById('tabIBtn').addEventListener('click', () => setTrainTab('i'));
 // Zoom-Rahmen: Sinogramme (3er-Vergleich) und Bilder (4er-Vergleich)
 document.getElementById('zoomClose').addEventListener('click', () => {
   document.getElementById('zoomPopup').style.display = 'none';
