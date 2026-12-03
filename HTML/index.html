@@ -124,7 +124,13 @@
       <label><span id="epochsILbl">Epochen</span> <input type="number" id="epochsIInput" value="20" min="5" max="300" style="width:60px" /></label>
       <label><span id="hiddenILbl">Hidden</span> <input type="number" id="hiddenIInput" value="64" min="8" max="256" style="width:60px" /></label>
       <label><span id="lrILbl">Lernrate</span> <input type="number" id="lrIInput" value="0.003" min="0.0001" max="0.1" step="0.001" style="width:70px" /></label>
-      <div class="expl" id="imgExpl" style="margin-top:8px;"></div>
+      <div style="margin-top:8px;">
+        <label><span id="strategyLblI">Weitertrainier-Strategie</span>
+          <select id="strategySelImg" style="max-width:280px; margin-top:2px;"></select>
+        </label>
+        <div class="metric" id="bankInfoImg" style="margin-top:2px;"></div>
+        <div class="expl" id="strategyExplImg" style="margin-top:8px;"></div>
+      </div>
       <div style="margin-top:8px; display:flex; gap:8px;">
         <button id="trainIBtn" class="ok">MLP trainieren</button>
         <button id="stopIBtn" disabled>Stop</button>
@@ -135,6 +141,7 @@
         <canvas id="lossICanvas" width="300" height="90"></canvas>
         <div class="metric" id="lossILbl">Loss-Verlauf (log-Skala), MSE gegen das saubere Bild</div>
       </div>
+      <div class="expl" id="imgExpl" style="margin-top:8px;"></div>
     </div>
     <div style="display:flex; flex-direction:column; gap:10px;">
       <div>
@@ -234,7 +241,6 @@ const L = {
     modelSelLbl: 'MLP wirkt im', modelSino: 'Sinogramm', modelImg: 'Bildraum',
     reconTitleI: '3 · Rekonstruktion (Bildraum-MLP: direkt im Bild korrigiert)',
     trainStatusNewImg: 'Bildraum-MLP wird trainiert (jedes Bildpixel ist ein Beispiel) …',
-    imgNoStrategy: '<b>Bildraum-MLP:</b> trainiert immer frisch auf dem aktuellen Bild; die Weitertrainier-Strategien gegen katastrophales Vergessen gelten nur für das Sinogramm-MLP und sind hier deaktiviert.',
     trainStatusDoneImg: 'Bildraum-Training fertig · finaler Loss ≈ {l}',
     trainProgressImg: 'Epoche {e}/{t} · Loss ≈ {l} · {n} Bildpixel',
     reconStatusImg: 'Bildraum-MLP · RMSE im Bild: {b} → {a}',
@@ -278,7 +284,7 @@ const L = {
     resetSBtnLbl: 'Sinogramm-MLP zurücksetzen', resetIBtnLbl: 'Bildraum-MLP zurücksetzen',
     resetSBtnInvalidated: 'Sinogramm-MLP und Datenbank zurückgesetzt — neues Training möglich.',
     resetIBtnInvalidated: 'Bildraum-MLP zurückgesetzt — neues Training möglich.',
-    trainStatusContImg: 'Bildraum-Training wird fortgesetzt ({n} Bildpixel, naiv auf dem aktuellen Bild) …',
+    trainStatusContImg: 'Bildraum-Training wird fortgesetzt ({n} Bildpixel, Strategie: {s}) …',
     metalLbl: 'Metall',
     metals: ['Titan', 'Stahl (Edelstahl)', 'Kobalt-Chrom (Implantate)', 'Gold (Zahnfüllungen)', 'Kupfer (EKG-Elektroden)', 'Aluminium (Schiene/Folie)'],
     tabS: 'Sinogramm-MLP', tabI: 'Bildraum-MLP',
@@ -328,7 +334,6 @@ const L = {
     modelSelLbl: 'MLP operates in', modelSino: 'sinogram', modelImg: 'image domain',
     reconTitleI: '3 · Reconstruction (image-domain MLP: corrected directly in the image)',
     trainStatusNewImg: 'Training the image-domain MLP (every pixel is one example) …',
-    imgNoStrategy: '<b>Image-domain MLP:</b> always trains fresh on the current image; the continual-learning strategies against catastrophic forgetting apply only to the sinogram MLP and are disabled here.',
     trainStatusDoneImg: 'Image-domain training finished · final loss ≈ {l}',
     trainProgressImg: 'Epoch {e}/{t} · loss ≈ {l} · {n} image pixels',
     reconStatusImg: 'Image-domain MLP · RMSE in the image: {b} → {a}',
@@ -372,7 +377,7 @@ const L = {
     resetSBtnLbl: 'Reset sinogram MLP', resetIBtnLbl: 'Reset image-domain MLP',
     resetSBtnInvalidated: 'Sinogram MLP and dataset bank reset — ready for a new training.',
     resetIBtnInvalidated: 'Image-domain MLP reset — ready for a new training.',
-    trainStatusContImg: 'Image-domain training continues ({n} image pixels, naively on the current image) …',
+    trainStatusContImg: 'Image-domain training continues ({n} image pixels, strategy: {s}) …',
     metalLbl: 'Metal',
     metals: ['Titanium', 'Stainless steel', 'Cobalt-chromium (implants)', 'Gold (dental fillings)', 'Copper (ECG electrodes)', 'Aluminium (splint/foil)'],
     tabS: 'Sinogram MLP', tabI: 'Image-domain MLP',
@@ -1102,6 +1107,13 @@ let curDS = null;
 let frozenHidden = false;
 let Wold = null;
 const L2SP_LAMBDA = 0.01;
+// Bildraum: komplett getrennte Continual-Learning-Zustaende (eigene
+// Datenbank, eigene eingefrorene Schichten / L2-SP-Anker), damit die
+// Strategie in beiden Domaenen unabhaengig voneinander waehlbar ist.
+let dataBankImg = [];
+let curImgDS = null;
+let frozenHiddenImg = false;
+let WoldImg = null;
 
 function snapshotDataset() {
   return {
@@ -1114,16 +1126,33 @@ function snapshotDataset() {
 }
 function curDataset() { return { ver: imgVersion, P, sino, cleanSino, sinoScale, samples }; }
 
+// Bildraum-Gegenstueck: komplettes Bild (Artefakt-Rekonstruktion,
+// saubere Ground-Truth, Metallmaske) als Replay-faehiger Datensatz.
+function snapshotDatasetImg() {
+  return {
+    ver: imgVersion, P,
+    recon: new Float32Array(recon),
+    reconClean: new Float32Array(reconClean),
+    metalMaskP: metalMaskP ? new Uint8Array(metalMaskP) : null,
+    reconScale
+  };
+}
+
 function updateBankInfo() {
   const n = dataBank.length;
   document.getElementById('bankInfo').textContent =
     n ? tf('bankInfoSome', { n }) : tf('bankInfoNone', { n });
+  const ni = dataBankImg.length;
+  document.getElementById('bankInfoImg').textContent =
+    ni ? tf('bankInfoSome', { n: ni }) : tf('bankInfoNone', { n: ni });
 }
 
 function updateStrategyExpl() {
-  const sel = document.getElementById('strategySel');
-  const st = t('strategies').find(s => s.value === sel.value);
-  document.getElementById('strategyExpl').innerHTML = st ? st.expl : '';
+  for (const [selId, explId] of [['strategySel', 'strategyExpl'], ['strategySelImg', 'strategyExplImg']]) {
+    const sel = document.getElementById(selId);
+    const st = t('strategies').find(s => s.value === sel.value);
+    document.getElementById(explId).innerHTML = st ? st.expl : '';
+  }
 }
 
 function makeMLP(hidden) {
@@ -1273,17 +1302,23 @@ function useImgModel(on) {
   [acts, actsImg] = [actsImg, acts];
   [deltas, deltasImg] = [deltasImg, deltas];
   [adamT, adamTImg] = [adamTImg, adamT];
+  // Continual-Learning-Flags gehoeren zum jeweiligen Modell und werden
+  // mitgeswappt, damit mlpBackward/adamStep immer die richtigen sehen.
+  [frozenHidden, frozenHiddenImg] = [frozenHiddenImg, frozenHidden];
+  [Wold, WoldImg] = [WoldImg, Wold];
 }
 
 // 17 Features pro Bildpixel: eigener Wert + Nachbarschaft (Kreuz r=1,2),
 // zwei Ringmittel (r<=4, r<=8), Metallmaske am Pixel, Metallanteil im
 // Umkreis r<=4, Position – alles auf reconScale normiert.
-function imgFeatures(x, y, out) {
-  const n = P, c = (n - 1) / 2, sc = reconScale;
+function imgFeatures(x, y, out, ds) {
+  const n = ds ? ds.P : P, c = (n - 1) / 2, sc = ds ? ds.reconScale : reconScale;
+  const rc = ds ? ds.recon : recon;
+  const mm = ds ? ds.metalMaskP : metalMaskP;
   const g = (xx, yy) => {
     xx = xx < 0 ? 0 : (xx > n - 1 ? n - 1 : xx);
     yy = yy < 0 ? 0 : (yy > n - 1 ? n - 1 : yy);
-    return recon[yy * n + xx] / sc;
+    return rc[yy * n + xx] / sc;
   };
   out[0] = g(x, y);
   out[1] = g(x + 1, y); out[2] = g(x - 1, y);
@@ -1294,12 +1329,12 @@ function imgFeatures(x, y, out) {
   for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
     const xx = Math.max(0, Math.min(n - 1, x + dx)), yy = Math.max(0, Math.min(n - 1, y + dy));
     const r2 = dx * dx + dy * dy, v = recon[yy * n + xx];
-    if (r2 <= 16) { s4 += v; c4++; if (metalMaskP[yy * n + xx]) m4++; }
+    if (r2 <= 16) { s4 += v; c4++; if (mm && mm[yy * n + xx]) m4++; }
     if (r2 <= 64) { s8 += v; c8++; }
   }
   out[9] = (s4 / Math.max(1, c4)) / sc;
   out[10] = (s8 / Math.max(1, c8)) / sc;
-  out[11] = metalMaskP[y * n + x] ? 1 : 0;
+  out[11] = (mm && mm[y * n + x]) ? 1 : 0;
   out[12] = m4 / Math.max(1, c4);
   out[13] = (x - c) / c;
   out[14] = (y - c) / c;
@@ -1376,6 +1411,19 @@ function drawSample(strategy) {
     return { ds, smp: ds.samples[(Math.random() * ds.samples.length) | 0] };
   }
   return { ds: curDS, smp: curDS.samples[(Math.random() * curDS.samples.length) | 0] };
+}
+
+// Bildraum-Pendant: waehlt den Trainingsdatensatz (Bild) nach Strategie;
+// jeder Bildpixel ist ein Beispiel.
+function drawSampleImg(strategy) {
+  const olds = dataBankImg.filter(d => d.ver !== imgVersion);
+  if (strategy === 'replay' && olds.length && Math.random() < 0.3) {
+    return olds[(Math.random() * olds.length) | 0];
+  }
+  if (strategy === 'all' && dataBankImg.length) {
+    return dataBankImg[(Math.random() * dataBankImg.length) | 0];
+  }
+  return curImgDS;
 }
 
 // ---------- Live-Vorschau waehrend des Trainings ----------
@@ -1466,18 +1514,21 @@ function trainChunkI() {
   if (stopTraining || trI.epoch >= trI.total) { useImgModel(false); finishTraining('i'); return; }
   useImgModel(true);               // Bild-MLP in den globalen Kontext laden
   const t0 = performance.now();
+  const strategy = document.getElementById('strategySelImg').value;
   let lr = +document.getElementById('lrIInput').value;
+  if (strategy === 'gentle') lr *= 0.1;
   const feat = new Float32Array(NFEAT);
   const BATCH = 32;
-  const n2 = P * P;
   while (performance.now() - t0 < 40 && trI.epoch < trI.total) {
     let loss = 0;
     for (let b = 0; b < BATCH; b++) {
+      const ds = drawSampleImg(strategy);
+      const n2 = ds.P * ds.P;
       const i = (Math.random() * n2) | 0;
-      const y0 = (i / P) | 0, x0 = i - y0 * P;
-      imgFeatures(x0, y0, feat);
+      const y0 = (i / ds.P) | 0, x0 = i - y0 * ds.P;
+      imgFeatures(x0, y0, feat, ds);
       const y = mlpForward(feat);
-      const target = reconClean[i] / reconScale;
+      const target = ds.reconClean[i] / ds.reconScale;
       loss += (y - target) * (y - target);
       mlpBackward(target);
     }
@@ -1489,7 +1540,7 @@ function trainChunkI() {
     if (trI.step >= trI.spe) { trI.step = 0; trI.epoch++; }
   }
   document.getElementById('trainIStatus').textContent =
-    tf('trainProgressImg', { e: trI.epoch, t: trI.total, l: lossEMAI.toFixed(5), n: n2 });
+    tf('trainProgressImg', { e: trI.epoch, t: trI.total, l: lossEMAI.toFixed(5), n: P * P });
   const now = performance.now();
   if (now - liveImgT > 900) {          // Bildraum-Anwendung ist teuer: seltener
     liveImgT = now;
@@ -1502,8 +1553,8 @@ function trainChunkI() {
 
 function finishTraining(dom) {
   training = false;
-  frozenHidden = false;
-  Wold = null;
+  if (dom === 's') { frozenHidden = false; Wold = null; }
+  else { frozenHiddenImg = false; WoldImg = null; }
   document.getElementById('trainSBtn').disabled = false;
   document.getElementById('trainIBtn').disabled = false;
   document.getElementById('stopSBtn').disabled = true;
@@ -1578,10 +1629,21 @@ function startImgTraining() {
     return;
   }
   training = true; stopTraining = false;
+  const strategy = document.getElementById('strategySelImg').value;
   lossEMAI = null;
   trI.total = Math.max(1, Math.min(300, +document.getElementById('epochsIInput').value | 0));
   trI.epoch = 0; trI.step = 0;
+
   const fresh = !mlpImg;
+  // Aktuelles Bild als Datensatz in die Bildraum-Datenbank legen
+  // (analog zur Sinogramm-Datenbank fuer Replay / alle-Datensaetze).
+  const snap = snapshotDatasetImg();
+  const idx = dataBankImg.findIndex(d => d.ver === imgVersion);
+  if (idx >= 0) dataBankImg[idx] = snap; else dataBankImg.push(snap);
+  if (dataBankImg.length > 12) dataBankImg.shift();
+  curImgDS = snap;
+  updateBankInfo();
+
   if (fresh) {
     // Bildraum-MLP: frisch auf dem aktuellen Bild trainieren
     lossHistI.length = 0;
@@ -1591,11 +1653,16 @@ function startImgTraining() {
     adamTImg = 0;
     document.getElementById('trainIStatus').textContent = t('trainStatusNewImg');
   } else {
-    // Weitertrainieren: naive Fortsetzung auf dem neuen Bild
+    // Weitertrainieren mit der gewaehlten Strategie
+    const stl = t('strategies').find(s => s.value === strategy);
     document.getElementById('trainIStatus').textContent =
-      tf('trainStatusContImg', { n: P * P });
+      tf('trainStatusContImg', { n: P * P, s: stl ? stl.label : strategy });
   }
-  frozenHidden = false; Wold = null;
+  // Strategie-Flags fuers Bildraum-Modell (getrennt vom Sinogramm-Modell)
+  frozenHiddenImg = (strategy === 'frozen') && !fresh;
+  WoldImg = (strategy === 'l2sp') && !fresh
+    ? mlpImg.layers.map(Ly => new Float32Array(Ly.W))
+    : null;
   trI.spe = Math.max(1, Math.ceil(P * P / 32));
   document.getElementById('trainSBtn').disabled = true;
   document.getElementById('trainIBtn').disabled = true;
@@ -1783,6 +1850,7 @@ function renderStaticTexts() {
   document.getElementById('epochsILbl').textContent = t('epochsLbl');
   document.getElementById('hiddenILbl').textContent = t('hiddenLbl');
   document.getElementById('lrILbl').textContent = t('lrLbl');
+  document.getElementById('strategyLblI').textContent = t('strategyLbl');
   document.getElementById('imgExpl').innerHTML = t('imgExpl');
   document.getElementById('stopIBtn').textContent = t('stopBtn');
   document.getElementById('resetIBtn').textContent = t('resetIBtnLbl');
@@ -1837,6 +1905,16 @@ function renderStaticTexts() {
     sel.appendChild(o);
   }
   sel.value = keepStrat;
+  // Strategie-Select Bildraum (identische Strategien, getrennt waehlbar)
+  const selI = document.getElementById('strategySelImg');
+  const keepStratI = selI.value || 'naive';
+  selI.innerHTML = '';
+  for (const st of t('strategies')) {
+    const o = document.createElement('option');
+    o.value = st.value; o.textContent = st.label;
+    selI.appendChild(o);
+  }
+  selI.value = keepStratI;
   updateStrategyExpl();
   updateTrainBtnLabels();
   updateBankInfo();
@@ -1888,6 +1966,7 @@ document.getElementById('clearMetalBtn').addEventListener('click', () => {
 document.getElementById('resSel').addEventListener('change', e => {
   P = +e.target.value;
   dataBank = [];
+  dataBankImg = [];
   updateBankInfo();
   recomputeClean();
   scheduleUpdate(true);
@@ -1935,11 +2014,15 @@ document.getElementById('stopIBtn').addEventListener('click', () => { stopTraini
 document.getElementById('resetIBtn').addEventListener('click', () => {
   mlpImg = null; actsImg = null; deltasImg = null; adamTImg = 0;
   reconImgCorr = null;
+  dataBankImg = [];
+  frozenHiddenImg = false; WoldImg = null;
+  updateBankInfo();
   updateTrainBtnLabels();
   document.getElementById('trainIStatus').textContent = t('resetIBtnInvalidated');
   refreshImgOutputs(false);
 });
 document.getElementById('strategySel').addEventListener('change', updateStrategyExpl);
+document.getElementById('strategySelImg').addEventListener('change', updateStrategyExpl);
 document.getElementById('metalSel').addEventListener('change', e => {
   curMetalType = +e.target.value;
 });
