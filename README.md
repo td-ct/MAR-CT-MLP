@@ -2,7 +2,7 @@
 
 **Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
 
-Version: **v0.1.10** (Pre-Release)
+Version: **v0.1.11** (Pre-Release)
 
 Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
 
@@ -144,6 +144,7 @@ Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: 
 
 ## Changelog
 
+- **v0.1.11** — HTML: Bugfix Mobile-Reiter "Sinogramm-MLP". Zwei fehlende </div> ließen das Sinogramm-Panel im DOM innerhalb des Bildraum-Panels liegen und den trainWrap bis zum Seitenende offen; in der mobilen Ansicht versteckte das display:none des Bildraum-Panels darum auch das Sinogramm-Panel, sodass der Sinogramm-Reiter scheinbar nicht reagierte. Beide Panels sind jetzt direkte Kinder von trainWrap, die Div-Bilanz des Dokuments ist ausgeglichen.
 - **v0.1.10** — HTML: Eingemalte Metalle erscheinen jetzt auch im Bildpanel in ihrer jeweiligen Metallfarbe (gleiche Farbcodierung wie die Spur-Umrisslinien). Desktop-Zwei-Spalten-Layout der Trainingsbereiche zusätzlich per Inline-Style erzwungen (unabhängig von der CSS-Kaskade).
 - **v0.1.9** — HTML: Bugfix Mobile-Reiter. Das Bildraum-Panel trug noch die CSS-Klasse `off`; das leere Inline-Style verlor gegen die Regel `.panel.off { display:none }`, sodass in der mobilen Ansicht nach dem Tap keines der Trainings-Bedienfelder mehr öffnete. Die 'off'-Klasse wird jetzt beim Layout-Wechsel mitgeführt (zusammen mit dem Inline-display), getestet per CSS-Simulation in beide Richtungen.
 - **v0.1.8** — HTML: Spur-Umrisslinien jetzt in der Farbe des jeweiligen Metalls in ALLEN Sinogrammen (statt der alten Rot/Grün/Blau-Codierung): grün = Aluminium (am besten durchdringbar), gelbgrün = Titan, gelb = Stahl, orange = Kobalt-Chrom, rot = Kupfer, lila = Gold (stärkste Schwächung). Mehrere Metalle im selben Bild zeigen ihre Spuren in ihren jeweiligen Farben, auch im Zoom-Pop-up. Mobile-Reiter robuster gemacht: Umschalten jetzt JS-gesteuert über matchMedia + Inline-display (statt reiner CSS-Klasse), Tab-Leiste wird auf Mobil zuverlässig sichtbar und die Panels schalten garantiert um; Farblegende im Status unter dem Mess-Sinogramm.
