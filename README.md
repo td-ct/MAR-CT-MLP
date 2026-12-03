@@ -2,7 +2,7 @@
 
 **Metal-Artefact-Reduction am Computertomographen, didaktisch simuliert: Sinogramm, gefilterte Rückprojektion, polychromatische Physik und ein Multi-Layer-Perzeptron mit Continual Learning.**
 
-Version: **v0.1.12** (Pre-Release)
+Version: **v0.1.13** (Pre-Release)
 
 Eine vollständig lokal laufende, einzelne HTML-Seite (`HTML/index.html`), die den Weg von der Röntgenaufnahme über das Sinogramm zur Rekonstruktion nachbaut und zeigt, warum Metallimplantate die Bildqualität zerstören, und wie ein kleines neuronales Netz die Metallspuren im Sinogramm sinnvoll interpolieren lernt.
 
@@ -144,6 +144,7 @@ Dieses Projekt folgt einem verbindlichen Versionsschema auf SemVar-Basis (kurz: 
 
 ## Changelog
 
+- **v0.1.13** — HTML: Architektur-Ansicht der konkreten MLPs in beiden Trainingsbereichen: die 17 benannten Eingabepunkte in einer Zeile (mit vollständiger Beschreibung je Domäne), die verdeckten Schichten und alle Verbindungslinien darunter, an jedem Knoten der Offset (Bias) samt Veränderung seit Trainingsbeginn (blauer Ring), Liniendicke/Farbe/Helligkeit zeigen Gewichtsbetrag, Vorzeichen und Veränderung; ganz unten das Ausgabeneuron (Pixel-Grauwert). Vor dem Training zeigt die Bildraum-Seite jetzt ausdrücklich die metallartefakt-belastete Anfangsrekonstruktion (FBP der Messung) samt Radon-Rückprojektion und passender Beschriftung.
 - **v0.1.12** — HTML: Continual-Learning-Strategien jetzt auch für das Bildraum-MLP, komplett analog zum Sinogramm-MLP und getrennt wählbar: eigener Strategie-Selector mit Beschreibung oben im Bildraum-Panel, eigene Datensatz-Bank (Replay/alle Datensätze), eigene Frozen-/L2-SP-Zustände. Der "How it works"-Text des Bildraum-MLP steht jetzt wie beim Sinogramm-MLP unterhalb des Loss-Verlaufs.
 - **v0.1.11** — HTML: Bugfix Mobile-Reiter "Sinogramm-MLP". Zwei fehlende </div> ließen das Sinogramm-Panel im DOM innerhalb des Bildraum-Panels liegen und den trainWrap bis zum Seitenende offen; in der mobilen Ansicht versteckte das display:none des Bildraum-Panels darum auch das Sinogramm-Panel, sodass der Sinogramm-Reiter scheinbar nicht reagierte. Beide Panels sind jetzt direkte Kinder von trainWrap, die Div-Bilanz des Dokuments ist ausgeglichen.
 - **v0.1.10** — HTML: Eingemalte Metalle erscheinen jetzt auch im Bildpanel in ihrer jeweiligen Metallfarbe (gleiche Farbcodierung wie die Spur-Umrisslinien). Desktop-Zwei-Spalten-Layout der Trainingsbereiche zusätzlich per Inline-Style erzwungen (unabhängig von der CSS-Kaskade).

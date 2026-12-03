@@ -142,6 +142,11 @@
         <div class="metric" id="lossILbl">Loss-Verlauf (log-Skala), MSE gegen das saubere Bild</div>
       </div>
       <div class="expl" id="imgExpl" style="margin-top:8px;"></div>
+      <div style="margin-top:8px;">
+        <div class="metric" id="mlpViewLblI" style="margin-bottom:4px;"></div>
+        <canvas id="mlpViewICanvas" width="420" height="350" style="width:100%; max-width:420px; height:auto; cursor:default;"></canvas>
+        <div class="expl" id="mlpViewExplI" style="margin-top:8px;"></div>
+      </div>
     </div>
     <div style="display:flex; flex-direction:column; gap:10px;">
       <div>
@@ -181,6 +186,11 @@
         <div class="metric" id="lossSLbl">Loss-Verlauf (log-Skala), MSE gegen das saubere Sinogramm</div>
       </div>
       <div class="expl" id="domainExpl" style="margin-top:8px;"></div>
+      <div style="margin-top:8px;">
+        <div class="metric" id="mlpViewLblS" style="margin-bottom:4px;"></div>
+        <canvas id="mlpViewSCanvas" width="420" height="350" style="width:100%; max-width:420px; height:auto; cursor:default;"></canvas>
+        <div class="expl" id="mlpViewExplS" style="margin-top:8px;"></div>
+      </div>
     </div>
     <div style="display:flex; flex-direction:column; gap:10px;">
       <div>
@@ -275,6 +285,16 @@ const L = {
     p5Title: '5 · MLP-Training im Bildraum (Artefakte direkt korrigieren)',
     lossSLbl: 'Loss-Verlauf (log-Skala), MSE gegen das saubere Sinogramm',
     lossILbl: 'Loss-Verlauf (log-Skala), MSE gegen das saubere Bild',
+    mlpInLbl: 'Eingaben (17)',
+    mlpSubset: '{k} von {n} Knoten gezeigt',
+    mlpViewTitle: 'MLP-Architektur: 17 Eingaben → 2 verdeckte Schichten (ReLU) → 1 Ausgabe',
+    mlpViewIdle: 'Noch kein MLP trainiert — das Netz entsteht mit dem ersten Training.',
+    mlpOutS: '→ Pixel-Grauwert (Sinogramm, normiert)',
+    mlpOutI: '→ Pixel-Grauwert (Bild, normiert)',
+    trainImgInit: 'Noch nicht trainiert — gezeigt ist die metallartefakt-belastete Anfangsrekonstruktion (FBP der Messung).',
+    trainImgSinoInit: 'Radon-Rückprojektion der Anfangsrekonstruktion (artefaktbelastet).',
+    mlpViewExplS: '<b>Das Sinogramm-MLP konkret:</b> Jeder gelöschte Spurpixel wird durch 17 Eingabewerte beschrieben: (1) Detektorposition (normiert), (2) Projektionswinkel, (3) Abstand zum linken Spurrand, (4) Abstand zum rechten Spurrand, (5) Spurbreite, (6–10) fünf intakte Messwerte links neben der Spur, (11–15) fünf intakte Messwerte rechts davon; (16–17) sind ungenutzt und stets 0. Diese Eingaben speist das Netz durch zwei verdeckte ReLU-Schichten; das letzte Neuron gibt den vorhergesagten normierten Sinogramm-Wert aus (× Skala = Pixel-Grauwert des Sinogramms). <b>Ablesen:</b> Jede Linie ist ein Gewicht — Dicke ∝ Betrag, grün = positiv, rot = negativ; die Helligkeit zeigt, wie stark sich das Gewicht seit Trainingsbeginn verändert hat. An jedem Knoten steht sein Offset (Bias) als Zahl, Farbe und Füllung zeigen Vorzeichen und Betrag, der blaue Ring zeigt die Veränderung des Offsets seit Trainingsbeginn.',
+    mlpViewExplI: '<b>Das Bildraum-MLP konkret:</b> Jeder Bildpixel wird durch 17 Eingabewerte beschrieben: (1) eigener Pixelwert, (2–5) die vier Nachbarn im Abstand 1 (E/W/S/N), (6–9) die vier Nachbarn im Abstand 2, (10) Ringmittel im Radius ≤ 4, (11) Ringmittel im Radius ≤ 8, (12) Metallmaske am Pixel (0/1), (13) Metallanteil im Umkreis, (14–15) x- und y-Position, (16–17) die Nachbarn im Abstand 4. Danach zwei verdeckte ReLU-Schichten; das letzte Neuron sagt den korrigierten, normierten Bild-Grauwert voraus (× reconScale = Grauwert). <b>Ablesen:</b> Linien = Gewichte (Dicke ∝ Betrag, grün = positiv, rot = negativ, Helligkeit = Veränderung seit Trainingsbeginn); die Zahl am Knoten ist der Offset (Bias), seine Farbe das Vorzeichen; der blaue Ring zeigt die Veränderung des Offsets seit Trainingsbeginn.',
     trainSinoLbl: 'Corrected sinogram — colored outline = deleted metal traces (color = metal type); the MLP prediction fills them in live',
     trainSReconLbl: 'FBP-Rekonstruktion des korrigierten Sinogramms',
     trainImgSinoLbl: 'Back-projection of the image-domain result (Radon of the corrected image) — colored outline = metal traces',
@@ -368,6 +388,16 @@ const L = {
     p5Title: '5 · MLP training in the image domain (correcting artifacts directly)',
     lossSLbl: 'Loss curve (log scale), MSE against the clean sinogram',
     lossILbl: 'Loss curve (log scale), MSE against the clean image',
+    mlpInLbl: 'Inputs (17)',
+    mlpSubset: 'showing {k} of {n} nodes',
+    mlpViewTitle: 'MLP architecture: 17 inputs → 2 hidden layers (ReLU) → 1 output',
+    mlpViewIdle: 'No MLP trained yet — the network appears with the first training.',
+    mlpOutS: '→ pixel gray value (sinogram, normalized)',
+    mlpOutI: '→ pixel gray value (image, normalized)',
+    trainImgInit: 'Not trained yet — shown is the initial, metal-artifact-laden reconstruction (FBP of the raw measurement).',
+    trainImgSinoInit: 'Radon back-projection of the initial reconstruction (artifact-laden).',
+    mlpViewExplS: '<b>The sinogram MLP in concrete terms:</b> Every deleted trace pixel is described by 17 input values: (1) detector position (normalized), (2) projection angle, (3) distance to the left trace edge, (4) distance to the right trace edge, (5) trace width, (6–10) five intact measurements to the left of the trace, (11–15) five intact measurements to the right of it; (16–17) are unused and always 0. These inputs feed two hidden ReLU layers; the final neuron outputs the predicted normalized sinogram value (× scale = gray value of the sinogram pixel). <b>How to read it:</b> Every line is a weight — thickness ∝ magnitude, green = positive, red = negative; the brightness shows how much the weight has changed since training started. Each node carries its offset (bias) as a number; colour and fill show sign and magnitude, and the blue ring shows how much the offset has changed since training started.',
+    mlpViewExplI: '<b>The image-domain MLP in concrete terms:</b> Every image pixel is described by 17 input values: (1) its own pixel value, (2–5) the four neighbours at distance 1 (E/W/S/N), (6–9) the four neighbours at distance 2, (10) ring mean within radius ≤ 4, (11) ring mean within radius ≤ 8, (12) metal mask at the pixel (0/1), (13) metal fraction nearby, (14–15) x and y position, (16–17) the neighbours at distance 4. Two hidden ReLU layers follow; the final neuron predicts the corrected, normalized image gray value (× reconScale = gray value). <b>How to read it:</b> lines = weights (thickness ∝ magnitude, green = positive, red = negative, brightness = change since training started); the number at a node is its offset (bias) with the sign as its colour; the blue ring shows the change of the offset since training started.',
     trainSinoLbl: 'Corrected sinogram — colored outline = deleted metal traces (color = metal type); the MLP prediction fills them in live',
     trainSReconLbl: 'FBP reconstruction of the corrected sinogram',
     trainImgSinoLbl: 'Back-projection of the image-domain result (Radon of the corrected image) — colored outline = metal traces',
@@ -861,6 +891,8 @@ function updateAll() {
   }
   refreshSinoOutputs(traceCount > 0 && !!mlp);
   refreshImgOutputs(false);
+  drawMlpView('s');
+  drawMlpView('i');
   if (traceCount === 0) {
     const nm = t('reconStatusNoMetal');
     document.getElementById('trainSinoStatus').textContent = nm;
@@ -927,12 +959,14 @@ function refreshImgOutputs(compute) {
   const sinoCv = document.getElementById('trainImgSinoCanvas');
   const recCv = document.getElementById('trainImgReconCanvas');
   if (!mlpImg) {
+    // Vor dem Training: das metallartefakt-belastete Initialbild zeigen
+    // (FBP der Messung) plus seine Radon-Rueckprojektion.
     drawReconPanel(recon, recCv);
     const rtmp = new Float32Array(NANG * P);
     radon(recon, P, rtmp);
     drawSinoPanel(rtmp, sinoCv);
-    document.getElementById('trainImgSinoStatus').textContent = t('notTrainedYet');
-    document.getElementById('trainImgReconStatus').textContent = t('notTrainedYet');
+    document.getElementById('trainImgSinoStatus').textContent = t('trainImgSinoInit');
+    document.getElementById('trainImgReconStatus').textContent = t('trainImgInit');
     return;
   }
   if (compute) applyImageModel();
@@ -1400,6 +1434,202 @@ function drawLoss(canvasId, hist) {
   ctx.stroke();
 }
 
+// ============================================================
+// MLP-Architektur-Ansicht: 17 Eingaben -> 2 verdeckte Schichten -> 1 Ausgabe
+// ============================================================
+// Zeichnet das konkrete Netz: die 17 benannten Eingabepunkte in einer
+// Zeile, darunter die Hidden-Zeilen (gekuerzt) und ganz unten das
+// Ausgabeneuron ("Pixel-Grauwert"). Alle Verbindungen zwischen den
+// Zeilen werden gezeichnet: Liniendicke = Gewichtsbetrag, gruen/rot =
+// Vorzeichen, Helligkeit = Veraenderung seit Trainingsbeginn. An jedem
+// Knoten steht der Offset (Bias) als Zahl, der blaue Ring zeigt dessen
+// Veraenderung seit Trainingsbeginn.
+const MLP_VIEW_MAXH = 12;
+const FEAT_S_LBL = ['Pos', 'Winkel', 'AbL', 'AbR', 'Breite', 'L1', 'L2', 'L3', 'L4', 'L5', 'R1', 'R2', 'R3', 'R4', 'R5', '-', '-'];
+const FEAT_I_LBL = ['Px', 'E1', 'W1', 'S1', 'N1', 'E2', 'W2', 'S2', 'N2', 'Rg4', 'Rg8', 'M', 'M4', 'x', 'y', 'E4', 'S4'];
+let snapS = null, snapI = null;    // Gewicht-/Bias-Snapshot bei Trainingsbeginn
+
+function snapshotModelW(model) {
+  return {
+    W: model.layers.map(Ly => new Float32Array(Ly.W)),
+    b: model.layers.map(Ly => new Float32Array(Ly.b))
+  };
+}
+
+function drawMlpView(dom) {
+  const canvasId = dom === 's' ? 'mlpViewSCanvas' : 'mlpViewICanvas';
+  const featLbl = dom === 's' ? FEAT_S_LBL : FEAT_I_LBL;
+  const model = dom === 's' ? (imgModelActive ? mlpImg : mlp)
+                            : (imgModelActive ? mlp : mlpImg);
+  const snap = dom === 's' ? snapS : snapI;
+  const c = document.getElementById(canvasId);
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, W, H);
+  const yIn = 70, yH1 = 168, yH2 = 262, yOut = 326;
+  const hCount = model ? model.sizes[1] : 0;
+  const K = model ? Math.max(1, Math.min(MLP_VIEW_MAXH, hCount)) : 12;
+  const hidX = k => 64 + k * (W - 170) / Math.max(1, K - 1);
+  const inX = i => 26 + i * (W - 72) / (NFEAT - 1);
+  const xOut = W - 34;
+  const pick = k => Math.round(k * (hCount - 1) / Math.max(1, K - 1));
+
+  // ---- Verbindungen zwischen den Zeilen (mit trainiertem Modell) ----
+  if (model) {
+    const rows = [
+      { n: NFEAT, x: i => inX(i), y: yIn },
+      { n: K, x: k => hidX(k), y: yH1, idx: pick },
+      { n: K, x: k => hidX(k), y: yH2, idx: pick },
+      { n: 1, x: () => xOut, y: yOut }
+    ];
+    for (let li = 0; li < 3; li++) {
+      const Ly = model.layers[li];
+      const from = rows[li], to = rows[li + 1];
+      let maxW = 1e-9, maxDW = 1e-9;
+      for (let o = 0; o < to.n; o++) for (let i = 0; i < from.n; i++) {
+        const oi = to.idx ? to.idx(o) : o;
+        const ii = from.idx ? from.idx(i) : i;
+        const w = Ly.W[oi * Ly.nin + ii];
+        if (Math.abs(w) > maxW) maxW = Math.abs(w);
+        if (snap) {
+          const dw = Math.abs(w - snap.W[li][oi * Ly.nin + ii]);
+          if (dw > maxDW) maxDW = dw;
+        }
+      }
+      for (let o = 0; o < to.n; o++) for (let i = 0; i < from.n; i++) {
+        const oi = to.idx ? to.idx(o) : o;
+        const ii = from.idx ? from.idx(i) : i;
+        const w = Ly.W[oi * Ly.nin + ii];
+        const aw = Math.abs(w);
+        const dw = snap ? Math.abs(w - snap.W[li][oi * Ly.nin + ii]) : aw;
+        ctx.strokeStyle = w >= 0 ? '#34d399' : '#f87171';
+        ctx.globalAlpha = snap
+          ? 0.10 + 0.90 * Math.min(1, dw / maxDW)
+          : 0.12 + 0.88 * Math.min(1, aw / maxW);
+        ctx.lineWidth = 0.4 + 2.2 * Math.min(1, aw / maxW);
+        ctx.beginPath();
+        ctx.moveTo(from.x(i), from.y);
+        ctx.lineTo(to.x(o), to.y);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---- Eingabezeile: 17 Knoten mit Namen ----
+  ctx.font = '9px system-ui, sans-serif';
+  for (let i = 0; i < NFEAT; i++) {
+    const x = inX(i);
+    ctx.save();
+    ctx.translate(x, yIn - 12);
+    ctx.rotate(-Math.PI / 2.6);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(featLbl[i], 0, -4);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(x, yIn, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fill();
+    ctx.strokeStyle = '#7c8aa0';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#64748b';
+  ctx.font = '9px system-ui, sans-serif';
+  ctx.fillText(t('mlpInLbl'), 6, 30);
+
+  // ---- Hidden-Zeilen (gekuerzt) mit Offset je Knoten ----
+  for (let row = 0; row < 2; row++) {
+    const y = row === 0 ? yH1 : yH2;
+    ctx.fillStyle = '#64748b';
+    ctx.font = '9px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(tf('mlpSubset', { k: K, n: model ? hCount : K }), 6, y - 12);
+    for (let k = 0; k < K; k++) {
+      const x = hidX(k);
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      if (model) {
+        const Ly = model.layers[row];
+        const oi = pick(k);
+        const b = Ly.b[oi];
+        let maxB = 1e-9;
+        for (let o = 0; o < Ly.nout; o++) if (Math.abs(Ly.b[o]) > maxB) maxB = Math.abs(Ly.b[o]);
+        ctx.fillStyle = b >= 0 ? '#34d399' : '#f87171';
+        ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, Math.abs(b) / maxB);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#7c8aa0';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '8px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.toFixed(2), x, y - 9);
+        if (snap) {
+          const db = Math.abs(b - snap.b[row][oi]);
+          let maxDB = 1e-9;
+          for (let o = 0; o < Ly.nout; o++) {
+            const v = Math.abs(Ly.b[o] - snap.b[row][o]);
+            if (v > maxDB) maxDB = v;
+          }
+          ctx.strokeStyle = '#38bdf8';
+          ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, db / maxDB);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      } else {
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.textAlign = 'left';
+
+  // ---- Ausgabeneuron: der vorhergesagte Pixel-Grauwert ----
+  ctx.beginPath();
+  ctx.arc(xOut, yOut, 8, 0, Math.PI * 2);
+  if (model) {
+    const Ly = model.layers[2];
+    const b = Ly.b[0];
+    ctx.fillStyle = b >= 0 ? '#34d399' : '#f87171';
+    ctx.globalAlpha = 0.5;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '8px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.toFixed(2), xOut, yOut - 13);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '9px system-ui, sans-serif';
+    ctx.fillText(t(dom === 's' ? 'mlpOutS' : 'mlpOutI'), xOut, yOut + 22);
+    ctx.textAlign = 'left';
+  } else {
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  if (!model) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(t('mlpViewIdle'), W / 2, (yH1 + yH2) / 2 + 4);
+    ctx.textAlign = 'left';
+  }
+}
+
 function drawSample(strategy) {
   const olds = dataBank.filter(d => d.ver !== imgVersion);
   if (strategy === 'replay' && olds.length && Math.random() < 0.3) {
@@ -1507,6 +1737,7 @@ function trainChunkS() {
   const now = performance.now();
   if (now - livePrevT > 150) { livePrevT = now; renderLiveSino(now); }
   drawLoss('lossSCanvas', lossHistS);
+  drawMlpView('s');
   requestAnimationFrame(trainChunkS);
 }
 
@@ -1547,6 +1778,7 @@ function trainChunkI() {
     renderLiveImg(now);
   }
   drawLoss('lossICanvas', lossHistI);
+  drawMlpView('i');
   useImgModel(false);              // Kontext freigeben (Sinogramm-MLP unberuehrt)
   requestAnimationFrame(trainChunkI);
 }
@@ -1573,6 +1805,8 @@ function finishTraining(dom) {
     st.textContent = tf('trainStatusDoneImg', { l: lossEMAI.toFixed(5) });
     refreshImgOutputs(true);
   }
+  drawMlpView('s');
+  drawMlpView('i');
   updateTrainBtnLabels();
 }
 
@@ -1606,6 +1840,7 @@ function startSinoTraining() {
       tf('trainStatusCont', { n: samples.length, s: stl ? stl.label : strategy });
   }
 
+  snapS = snapshotModelW(mlp);     // Bezugspunkt fuer die Veraenderungsanzeige
   frozenHidden = (strategy === 'frozen') && !fresh;
   Wold = (strategy === 'l2sp') && !fresh
     ? mlp.layers.map(Ly => new Float32Array(Ly.W))
@@ -1659,6 +1894,7 @@ function startImgTraining() {
       tf('trainStatusContImg', { n: P * P, s: stl ? stl.label : strategy });
   }
   // Strategie-Flags fuers Bildraum-Modell (getrennt vom Sinogramm-Modell)
+  snapI = snapshotModelW(mlpImg);  // Bezugspunkt fuer die Veraenderungsanzeige
   frozenHiddenImg = (strategy === 'frozen') && !fresh;
   WoldImg = (strategy === 'l2sp') && !fresh
     ? mlpImg.layers.map(Ly => new Float32Array(Ly.W))
@@ -1857,6 +2093,10 @@ function renderStaticTexts() {
   document.getElementById('lossILbl').textContent = t('lossILbl');
   document.getElementById('trainImgSinoLbl').textContent = t('trainImgSinoLbl');
   document.getElementById('trainImgReconLbl').textContent = t('trainImgReconLbl');
+  document.getElementById('mlpViewLblS').textContent = t('mlpViewTitle');
+  document.getElementById('mlpViewLblI').textContent = t('mlpViewTitle');
+  document.getElementById('mlpViewExplS').innerHTML = t('mlpViewExplS');
+  document.getElementById('mlpViewExplI').innerHTML = t('mlpViewExplI');
   document.getElementById('backgroundExpl').innerHTML = t('background');
   document.getElementById('hint').textContent = t('hint');
   document.getElementById('discTitle').textContent = t('discTitle');
@@ -2002,6 +2242,8 @@ document.getElementById('resetSBtn').addEventListener('click', () => {
   dataBank = [];
   updateBankInfo();
   frozenHidden = false; Wold = null;
+  snapS = null;
+  drawMlpView('s');
   updateTrainBtnLabels();
   document.getElementById('trainSStatus').textContent = t('resetSBtnInvalidated');
   refreshSinoOutputs(false);
@@ -2016,6 +2258,8 @@ document.getElementById('resetIBtn').addEventListener('click', () => {
   reconImgCorr = null;
   dataBankImg = [];
   frozenHiddenImg = false; WoldImg = null;
+  snapI = null;
+  drawMlpView('i');
   updateBankInfo();
   updateTrainBtnLabels();
   document.getElementById('trainIStatus').textContent = t('resetIBtnInvalidated');
